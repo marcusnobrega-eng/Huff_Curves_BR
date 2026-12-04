@@ -3,410 +3,470 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Huff Curves BR Atlas</title>
+    <title>Huff-BR | Empirical Huff curves for Brazil</title>
+    <meta name="description" content="Empirical Huff curves of 3,445 Brazilian rain gauges, with design-storm hyetographs, CSV and Word exports." />
+    <meta name="theme-color" content="#fbfcfd" />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 124 124%22%3E%3Crect width=%22124%22 height=%22124%22 rx=%2226%22 fill=%22%2316324F%22/%3E%3Crect x=%2220%22 y=%2252%22 width=%2218%22 height=%2250%22 rx=%223.5%22 fill=%22%23D2593A%22/%3E%3Crect x=%2243%22 y=%2270%22 width=%2218%22 height=%2232%22 rx=%223.5%22 fill=%22%23DFE8F1%22 opacity=%22.85%22/%3E%3Crect x=%2266%22 y=%2280%22 width=%2218%22 height=%2222%22 rx=%223.5%22 fill=%22%23DFE8F1%22 opacity=%22.6%22/%3E%3Cpath d=%22M18 104C30 58 52 36 108 26%22 fill=%22none%22 stroke=%22%23FFFFFF%22 stroke-width=%2210%22 stroke-linecap=%22round%22/%3E%3C/svg%3E" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&family=Fraunces:opsz,wght@9..144,600;9..144,700&display=swap" rel="stylesheet" />
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-    <link rel="stylesheet" href="styles.css?v=2" />
+    <link rel="stylesheet" href="styles.css?v=31" />
   </head>
   <body>
-    <header class="topbar">
-      <a class="brand" href="#">
-        <span class="brand-mark">
-          <svg width="44" height="44" viewBox="0 0 44 44" xmlns="http://www.w3.org/2000/svg" aria-label="Huff Curves BR logo">
-            <defs><clipPath id="bc"><circle cx="22" cy="22" r="19"/></clipPath></defs>
-            <circle cx="22" cy="22" r="19" fill="#0b1520"/>
-            <g clip-path="url(#bc)">
-              <path d="M15.5,21.4L17.0,21.9L17.2,23.8L18.7,23.8L18.9,28.3L20.6,28.4L21.8,29.8L22.2,32.0L19.2,34.5L23.0,36.0L22.5,37.2L24.1,34.4L24.6,34.7L23.5,36.0L26.0,33.2L26.8,30.4L32.0,28.2L33.4,24.9L33.6,21.4L36.5,18.1L36.6,16.3L32.8,13.5L29.2,13.6L29.0,12.3L26.2,11.9L24.9,11.0L23.8,7.8L22.8,9.6L20.5,9.3L18.3,10.4L17.3,7.2L15.1,8.5L13.7,8.0L14.8,9.6L13.2,10.7L11.7,9.5L9.8,9.9L9.7,14.5L7.4,15.2L6.6,17.1L8.0,19.0L9.3,18.5L9.2,19.7L13.2,18.7L13.5,20.5L15.4,21.3Z"
-                    fill="#0f2236" stroke="rgba(255,255,255,.28)" stroke-width=".5" stroke-linejoin="round"/>
-              <circle cx="17.3" cy="13.6" r="1.3" fill="#e84d4f" opacity=".9"/>
-              <circle cx="26.2" cy="12.4" r="1.3" fill="#7c5cff" opacity=".9"/>
-              <circle cx="33.9" cy="14.1" r="1.3" fill="#e84d4f" opacity=".9"/>
-              <circle cx="36.7" cy="17.5" r="1.3" fill="#f4b63f" opacity=".9"/>
-              <circle cx="26.7" cy="23.4" r="1.3" fill="#36c5a3" opacity=".9"/>
-              <circle cx="29.7" cy="26.6" r="1.3" fill="#7c5cff" opacity=".9"/>
-              <circle cx="30.3" cy="28.9" r="1.3" fill="#2cb7b0" opacity=".9"/>
-              <circle cx="27.7" cy="29.4" r="1.3" fill="#36c5a3" opacity=".9"/>
-              <circle cx="14.4" cy="18.0" r="1.3" fill="#2cb7b0" opacity=".9"/>
-              <circle cx="24.1" cy="34.4" r="1.3" fill="#f4b63f" opacity=".9"/>
-            </g>
-            <circle cx="22" cy="22" r="20" fill="none" stroke="rgba(54,197,163,.18)" stroke-width="3"/>
-            <circle cx="22" cy="22" r="18.5" fill="none" stroke="#36c5a3" stroke-width="1.2"/>
-          </svg>
-        </span>
-        <span>
-          <strong>Huff Curves BR Atlas</strong>
-          <small>ANA sub-daily rainfall stations</small>
-        </span>
-      </a>
-      <nav class="top-actions" aria-label="Viewer actions">
-        <button class="button" id="fitAllButton" type="button">Fit Map</button>
-        <button class="button" id="exportCsvButton" type="button">Export CSV</button>
-        <button class="button" id="shareButton" type="button" title="Copy link to selected station">Share</button>
-        <button class="button icon-button" id="helpButton" type="button" title="How to use — press ? anytime" aria-label="Help">?</button>
-      </nav>
-    </header>
+    <a class="skip-link" href="#map" data-i18n="skip">Skip to the map</a>
 
-    <main class="app-shell">
-      <aside class="sidebar" aria-label="Station filters">
-        <section class="intro-panel">
-          <span class="eyebrow">Brazil empirical Huff curves</span>
-          <h1>Station rainfall temporal distributions</h1>
-        </section>
-
-        <section class="stats-grid" aria-label="Dataset totals">
-          <article>
-            <span>Stations</span>
-            <strong id="totalStations">-</strong>
-          </article>
-          <article>
-            <span>Usable</span>
-            <strong id="okStations">-</strong>
-          </article>
-          <article>
-            <span>Events</span>
-            <strong id="totalEvents">-</strong>
-          </article>
-        </section>
-
-        <section class="control-panel">
-          <label for="stationSearch">Station search</label>
-          <input id="stationSearch" class="search-input" type="search" placeholder="Code, city, state, biome" />
-
-          <div class="filter-grid">
-            <label>
-              <span>Status</span>
-              <select id="statusFilter">
-                <option value="all">All</option>
-              </select>
-            </label>
-            <label>
-              <span>Quartile</span>
-              <select id="quartileFilter">
-                <option value="all">All</option>
-                <option value="1">Q1</option>
-                <option value="2">Q2</option>
-                <option value="3">Q3</option>
-                <option value="4">Q4</option>
-              </select>
-            </label>
-            <label>
-              <span>State</span>
-              <select id="stateFilter">
-                <option value="all">All</option>
-              </select>
-            </label>
-            <label>
-              <span>Biome</span>
-              <select id="biomeFilter">
-                <option value="all">All</option>
-              </select>
-            </label>
-            <label>
-              <span>Min. events</span>
-              <input id="minEventsFilter" type="number" min="0" step="10" value="0" />
-            </label>
-            <label>
-              <span>Min. years</span>
-              <input id="minYearsFilter" type="number" min="0" step="1" value="0" />
-            </label>
-          </div>
-        </section>
-
-        <section class="list-panel">
-          <div class="section-head">
-            <h2>Stations</h2>
-            <span id="visibleCount">-</span>
-          </div>
-          <div class="station-list" id="stationList"></div>
-        </section>
-      </aside>
-
-      <section class="map-stage" aria-label="Station map">
-        <div id="map"></div>
-
-        <section class="floating-panel selected-card" id="selectedCard">
-          <span class="eyebrow" id="selectedStatus">Station</span>
-          <h2 id="selectedTitle">Loading data</h2>
-          <p id="selectedSubtitle">-</p>
-          <div class="metric-row">
-            <div><span data-tip="dominant">Dominant</span><strong id="selectedQuartile">-</strong></div>
-            <div><span data-tip="events">Events</span><strong id="selectedEvents">-</strong></div>
-            <div><span data-tip="mae">MAE</span><strong id="selectedKge">-</strong></div>
-          </div>
-        </section>
-
-        <section class="floating-panel legend-panel">
-          <span class="eyebrow">Dominant quartile</span>
-          <div class="legend-items" id="legendItems"></div>
-        </section>
-      </section>
-
-      <aside class="detail-panel" aria-label="Station and dataset details">
-        <div class="tabbar">
-          <button class="active" type="button" data-panel="stationPanel">Station</button>
-          <button type="button" data-panel="analyticsPanel">Dataset</button>
-        </div>
-
-        <section id="stationPanel" class="panel-view active">
-          <div class="section-head">
-            <div>
-              <h2 id="stationHeading">Station</h2>
-              <span id="stationLocation">-</span>
-            </div>
-            <button class="download-btn" id="exportReportButton" type="button" title="Export station report as Word document">↓ DOCX</button>
-          </div>
-
-          <dl class="metadata-grid" id="metadataGrid"></dl>
-
-          <section class="chart-section">
-            <div class="section-head">
-              <h3>Event Quartiles</h3>
-              <span id="quartileSummary">-</span>
-            </div>
-            <canvas id="eventBreakdownChart" height="190"></canvas>
-          </section>
-
-          <section class="table-section">
-            <div class="section-head">
-              <h3>Quartile Statistics</h3>
-            </div>
-            <div class="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Q</th>
-                    <th>Events</th>
-                    <th>Volume</th>
-                    <th>Duration</th>
-                    <th>Peak</th>
-                    <th>MAE</th>
-                  </tr>
-                </thead>
-                <tbody id="quartileTable"></tbody>
-              </table>
-            </div>
-          </section>
-
-          <section class="chart-section">
-            <div class="section-head">
-              <h3 data-tip="curves">Normalized Curves</h3>
-              <div class="section-head-right">
-                <span id="curveStatus">-</span>
-                <button class="download-btn" id="downloadCurveButton" type="button" title="Save chart as PNG">↓ PNG</button>
-              </div>
-            </div>
-            <canvas id="curveChart" height="240"></canvas>
-          </section>
-
-          <section class="storm-section">
-            <div class="section-head">
-              <h3 data-tip="storm">Design Storm</h3>
-              <div class="section-head-right">
-                <span id="stormPeak">-</span>
-                <button class="download-btn" id="downloadStormChartButton" type="button" title="Save chart as PNG">↓ PNG</button>
-              </div>
-            </div>
-
-            <div class="quartile-buttons" id="stormQuartileButtons"></div>
-
-            <div class="storm-controls">
-              <label>
-                <span>Duration (h)</span>
-                <input id="stormDuration" type="number" min="0.25" step="0.25" value="24" />
-              </label>
-              <label>
-                <span>Volume (mm)</span>
-                <input id="stormVolume" type="number" min="1" step="1" value="100" />
-              </label>
-              <label>
-                <span>Time step (min)</span>
-                <input id="stormTimestep" type="number" min="1" step="1" value="10" />
-              </label>
-              <button class="button" id="downloadStormButton" type="button">Active CSV</button>
-              <button class="button" id="downloadAllStormsButton" type="button">All CSV</button>
-            </div>
-
-            <canvas id="stormChart" height="250"></canvas>
-          </section>
-
-          <details class="coefficients-panel" open>
-            <summary>Polynomial coefficients</summary>
-            <div class="equation-card">
-              <p class="equation">
-                P / P<sub>T</sub> = c<sub>1</sub>t<sup>7</sup> + c<sub>2</sub>t<sup>6</sup> + c<sub>3</sub>t<sup>5</sup> + c<sub>4</sub>t<sup>4</sup> + c<sub>5</sub>t<sup>3</sup> + c<sub>6</sub>t<sup>2</sup> + c<sub>7</sub>t + c<sub>8</sub>
-              </p>
-              <dl>
-                <div><dt>t</dt><dd>Normalized storm time, t / T, from 0 to 1.</dd></div>
-                <div><dt>P / P<sub>T</sub></dt><dd>Cumulative rainfall fraction at normalized time t.</dd></div>
-                <div><dt>P<sub>T</sub></dt><dd>Total storm rainfall depth or design rainfall volume.</dd></div>
-                <div><dt>c<sub>1</sub>...c<sub>8</sub></dt><dd>Quartile-specific polynomial coefficients shown below.</dd></div>
-              </dl>
-            </div>
-            <div class="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Quartile</th>
-                    <th>c1</th>
-                    <th>c2</th>
-                    <th>c3</th>
-                    <th>c4</th>
-                    <th>c5</th>
-                    <th>c6</th>
-                    <th>c7</th>
-                    <th>c8</th>
-                  </tr>
-                </thead>
-                <tbody id="coefficientTable"></tbody>
-              </table>
-            </div>
-          </details>
-        </section>
-
-        <section id="analyticsPanel" class="panel-view">
-          <div class="section-head">
-            <h2>Dataset Diagnostics</h2>
-            <span id="assetStamp">-</span>
-          </div>
-
-          <section class="analytics-kpis">
-            <article><span>Median years</span><strong id="medianYears">-</strong></article>
-            <article><span>Median KGE</span><strong id="medianKge">-</strong></article>
-            <article><span>Missingness</span><strong id="medianMissing">-</strong></article>
-          </section>
-
-          <section class="chart-section">
-            <h3>Status</h3>
-            <canvas id="statusChart" height="180"></canvas>
-          </section>
-
-          <section class="chart-section">
-            <h3>Dominant Quartile</h3>
-            <canvas id="dominantQuartileChart" height="190"></canvas>
-          </section>
-
-          <section class="chart-section">
-            <h3>Events Per Station</h3>
-            <canvas id="eventsHistogramChart" height="190"></canvas>
-          </section>
-
-          <section class="chart-section">
-            <h3>Years Of Data</h3>
-            <canvas id="yearsHistogramChart" height="190"></canvas>
-          </section>
-
-          <section class="table-section">
-            <div class="section-head">
-              <h3>States</h3>
-              <span>by event count</span>
-            </div>
-            <div class="table-wrap compact">
-              <table>
-                <thead>
-                  <tr><th>State</th><th>Stations</th><th>Events</th><th>Q</th><th>KGE</th></tr>
-                </thead>
-                <tbody id="stateSummaryTable"></tbody>
-              </table>
-            </div>
-          </section>
-
-          <section class="table-section">
-            <div class="section-head">
-              <h3>Biomes</h3>
-              <span>by event count</span>
-            </div>
-            <div class="table-wrap compact">
-              <table>
-                <thead>
-                  <tr><th>Biome</th><th>Stations</th><th>Events</th><th>Q</th><th>KGE</th></tr>
-                </thead>
-                <tbody id="biomeSummaryTable"></tbody>
-              </table>
-            </div>
-          </section>
-        </section>
-      </aside>
-    </main>
-
-    <!-- Welcome / onboarding modal -->
-    <div class="modal-overlay hidden" id="welcomeModal" role="dialog" aria-modal="true" aria-labelledby="welcomeModalTitle">
-      <div class="modal-card">
-        <button class="modal-close" id="modalClose" type="button" aria-label="Close">✕</button>
-
-        <!-- Step 0: What are Huff curves -->
-        <div class="modal-step" id="welcomeStep0">
-          <h2 class="modal-title" id="welcomeModalTitle">Brazil's first empirical Huff atlas</h2>
-          <p class="modal-body">Huff (1967) curves classify storms by <em>when</em> peak intensity occurs.
-            <strong style="color:var(--q1)">Q1</strong> is front-loaded (peaks early);
-            <strong style="color:var(--q4)">Q4</strong> is back-loaded (peaks late).
-            This atlas was derived from thousands of ANA sub-daily gauge records across all six Brazilian biomes.</p>
-          <svg class="modal-curves-svg" viewBox="0 0 240 148" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-            <!-- axes -->
-            <line x1="28" y1="128" x2="228" y2="128" stroke="#303741" stroke-width="1.2"/>
-            <line x1="28" y1="12"  x2="28"  y2="128" stroke="#303741" stroke-width="1.2"/>
-            <!-- 1:1 reference -->
-            <line x1="28" y1="128" x2="228" y2="12" stroke="#303741" stroke-width="0.8" stroke-dasharray="4 4"/>
-            <!-- Huff curves -->
-            <path d="M 28,128 C 76,40 148,12 228,12" stroke="#e84d4f" fill="none" stroke-width="2.2"/>
-            <path d="M 28,128 C 94,68 160,24 228,12" stroke="#f4b63f" fill="none" stroke-width="2.2"/>
-            <path d="M 28,128 C 106,102 172,48 228,12" stroke="#2cb7b0" fill="none" stroke-width="2.2"/>
-            <path d="M 28,128 C 128,118 192,68 228,12" stroke="#7c5cff" fill="none" stroke-width="2.2"/>
-            <!-- labels -->
-            <text x="82"  y="50"  fill="#e84d4f" font-size="9" font-family="system-ui,sans-serif">Q1</text>
-            <text x="116" y="68"  fill="#f4b63f" font-size="9" font-family="system-ui,sans-serif">Q2</text>
-            <text x="152" y="88"  fill="#2cb7b0" font-size="9" font-family="system-ui,sans-serif">Q3</text>
-            <text x="178" y="108" fill="#7c5cff" font-size="9" font-family="system-ui,sans-serif">Q4</text>
-            <!-- axis labels -->
-            <text x="128" y="143" fill="#7f8a91" font-size="8" font-family="system-ui,sans-serif" text-anchor="middle">Normalized time →</text>
-            <text x="8"   y="70"  fill="#7f8a91" font-size="8" font-family="system-ui,sans-serif" text-anchor="middle" transform="rotate(-90 8 70)">Normalized precipitation →</text>
-          </svg>
-        </div>
-
-        <!-- Step 1: Explore the map -->
-        <div class="modal-step" id="welcomeStep1" hidden>
-          <h2 class="modal-title">Explore the map</h2>
-          <ul class="modal-list">
-            <li>Dot <span class="modal-accent">color</span> shows the dominant quartile at each station; <span class="modal-accent">dot size</span> scales with event count.</li>
-            <li>Filter by <span class="modal-accent">biome, state, or quartile</span> in the left panel, or type a station code, city, or state name in the search box.</li>
-            <li>Click any dot on the map or any row in the station list to load its Huff curves in the right panel.</li>
-          </ul>
-        </div>
-
-        <!-- Step 2: Design storms -->
-        <div class="modal-step" id="welcomeStep2" hidden>
-          <h2 class="modal-title">Build design storms</h2>
-          <ul class="modal-list">
-            <li>Under <span class="modal-accent">Design Storm</span> in the right panel, set storm <span class="modal-accent">duration</span>, total <span class="modal-accent">volume</span>, and <span class="modal-accent">time step</span> — then download the hyetograph as CSV.</li>
-            <li>Keyboard shortcuts: <kbd>/</kbd> focus search &nbsp;·&nbsp; <kbd>↑↓</kbd> navigate stations &nbsp;·&nbsp; <kbd>?</kbd> reopen this guide</li>
-          </ul>
-          <label class="modal-dont-show">
-            <input type="checkbox" id="modalDontShow"> Don't show this again
-          </label>
-        </div>
-
-        <div class="modal-footer">
-          <div class="modal-dots">
-            <button class="modal-dot active" data-go="0" type="button" aria-label="Step 1"></button>
-            <button class="modal-dot" data-go="1" type="button" aria-label="Step 2"></button>
-            <button class="modal-dot" data-go="2" type="button" aria-label="Step 3"></button>
-          </div>
-          <div class="modal-btns">
-            <button class="button modal-prev-btn" id="modalPrev" type="button" style="visibility:hidden">Back</button>
-            <button class="button" id="modalNext" type="button">Next</button>
-          </div>
-        </div>
+    <!-- loading screen: a Huff curve draws itself while the 30 MB data file arrives -->
+    <div class="loading-overlay" id="loadingOverlay" aria-live="polite">
+      <div class="loading-card">
+        <svg viewBox="0 0 120 80" aria-hidden="true">
+          <line x1="10" y1="70" x2="112" y2="70" class="ld-axis" />
+          <line x1="10" y1="8" x2="10" y2="70" class="ld-axis" />
+          <path class="ld-curve" pathLength="1" d="M10 70 C 24 30, 46 16, 110 10" />
+        </svg>
+        <p data-i18n="loading">Loading 9,641 rain gauges</p>
       </div>
     </div>
 
-    <!-- Hover info tooltip -->
-    <div class="info-tip-popup" id="infoTipPopup" role="tooltip"></div>
+    <header class="topbar">
+      <a class="brand" href="#" aria-label="Huff-BR">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 124 124"><rect width="124" height="124" rx="26" fill="#16324F"/><rect x="20" y="52" width="18" height="50" rx="3.5" fill="#D2593A"/><rect x="43" y="70" width="18" height="32" rx="3.5" fill="#DFE8F1" opacity=".85"/><rect x="66" y="80" width="18" height="22" rx="3.5" fill="#DFE8F1" opacity=".6"/><rect x="89" y="88" width="18" height="14" rx="3.5" fill="#DFE8F1" opacity=".4"/><path d="M18 104C30 58 52 36 108 26" fill="none" stroke="#FFFFFF" stroke-width="6.5" stroke-linecap="round"/></svg>
+        </span>
+        <span class="brand-copy">
+          <strong>Huff<span>-BR</span></strong>
+          <small data-i18n="brandTag">Empirical Huff curves</small>
+        </span>
+      </a>
 
-    <!-- Toast notification -->
-    <div class="toast" id="toast" aria-live="polite"></div>
+      <nav class="main-nav" aria-label="Main">
+        <span class="nav-indicator" aria-hidden="true"></span>
+        <button class="nav-button active" type="button" data-view="atlasView">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2Z"/><path d="M9 4v14M15 6v14"/></svg>
+          <span data-i18n="navAtlas">Gauge curves</span>
+        </button>
+        <button class="nav-button" type="button" data-view="datasetView">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>
+          <span data-i18n="navDataset">Dataset</span>
+        </button>
+        <button class="nav-button" type="button" data-view="aboutView">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2V5Z"/><path d="M4 19a2 2 0 0 1 2-2h13"/></svg>
+          <span data-i18n="navAbout">About and methods</span>
+        </button>
+      </nav>
+
+      <div class="top-actions">
+        <div class="language-switch" role="group" data-i18n-aria="languageLabel" aria-label="Language">
+          <button class="language-button" type="button" data-language="en">EN</button>
+          <button class="language-button" type="button" data-language="pt">PT</button>
+        </div>
+        <button class="tool-button" id="shareButton" type="button" data-i18n-title="share" title="Share">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"/></svg>
+          <span data-i18n="share">Share</span>
+        </button>
+        <button class="icon-button" id="helpButton" type="button" data-i18n-title="help" data-i18n-aria="help" title="How to use" aria-label="How to use">?</button>
+      </div>
+    </header>
+
+    <main>
+      <!-- ===== Gauge curves ===== -->
+      <section class="view active" id="atlasView">
+        <div class="atlas-layout">
+          <aside class="control-sidebar" aria-label="Gauge filters">
+            <div class="sidebar-intro">
+              <span class="eyebrow" data-i18n="sideEyebrow">Start with a gauge</span>
+              <h1 data-i18n="sideTitle">When does the rain fall?</h1>
+              <p data-i18n="sideIntro">Pick a rain gauge to see how its storms spread their rain over time, then build a design hyetograph.</p>
+            </div>
+
+            <div class="stat-row" aria-label="Dataset totals">
+              <div><strong id="totalStations">-</strong><span data-i18n="statGauges">Gauges</span></div>
+              <div><strong id="okStations">-</strong><span data-i18n="statCurves">With curves</span></div>
+              <div><strong id="totalEvents">-</strong><span data-i18n="statEvents">Events</span></div>
+            </div>
+
+            <div class="control-block">
+              <div class="block-head"><h2 data-i18n="filtersTitle">Find gauges</h2></div>
+              <label class="field">
+                <span data-i18n="searchLabel">Search</span>
+                <span class="search-wrap">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+                  <input id="stationSearch" type="search" data-i18n-ph="searchPh" placeholder="Code, city, state or biome" autocomplete="off" />
+                  <kbd>/</kbd>
+                </span>
+              </label>
+              <div class="filter-grid">
+                <label class="field"><span data-i18n="fClass">Most frequent class</span>
+                  <select id="quartileFilter">
+                    <option value="all" data-i18n="all">All</option>
+                    <option value="1">Q1</option><option value="2">Q2</option><option value="3">Q3</option><option value="4">Q4</option>
+                  </select>
+                </label>
+                <label class="field"><span data-i18n="fStatus">Status</span>
+                  <select id="statusFilter"><option value="all" data-i18n="all">All</option></select>
+                </label>
+                <label class="field"><span data-i18n="fState">State</span>
+                  <select id="stateFilter"><option value="all" data-i18n="all">All</option></select>
+                </label>
+                <label class="field"><span data-i18n="fBiome">Biome</span>
+                  <select id="biomeFilter"><option value="all" data-i18n="all">All</option></select>
+                </label>
+                <label class="field"><span data-i18n="fMinEvents">Min. events</span>
+                  <input id="minEventsFilter" type="number" min="0" step="10" value="0" inputmode="numeric" />
+                </label>
+                <label class="field"><span data-i18n="fMinYears">Min. years</span>
+                  <input id="minYearsFilter" type="number" min="0" step="1" value="0" inputmode="numeric" />
+                </label>
+              </div>
+            </div>
+
+            <div class="control-block list-block">
+              <div class="block-head">
+                <h2 data-i18n="listTitle">Gauges</h2>
+                <span class="count-badge" id="visibleCount">-</span>
+                <button class="text-button" id="exportCsvButton" type="button">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>
+                  <span data-i18n="exportCsv">Export CSV</span>
+                </button>
+              </div>
+              <div class="station-list" id="stationList" role="list"></div>
+            </div>
+          </aside>
+
+          <section class="map-stage" aria-label="Gauge map">
+            <div id="map"></div>
+
+            <div class="map-chip selected-card" id="selectedCard">
+              <span class="eyebrow" id="selectedStatus">-</span>
+              <strong id="selectedTitle">-</strong>
+              <span class="chip-sub" id="selectedSubtitle">-</span>
+              <div class="chip-metrics">
+                <span><em data-tip="dominant" data-i18n="kpiClass">Most frequent</em><b id="selectedQuartile">-</b></span>
+                <span><em data-tip="events" data-i18n="kpiEvents">Events</em><b id="selectedEvents">-</b></span>
+                <span><em data-tip="mae">MAE</em><b id="selectedKge">-</b></span>
+              </div>
+            </div>
+
+            <button class="map-button" id="fitAllButton" type="button" data-i18n-title="fitMap" title="Fit map">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
+              <span data-i18n="fitMap">Fit map</span>
+            </button>
+
+            <div class="map-legend" id="legendPanel">
+              <span class="eyebrow" data-i18n="legendTitle">Most frequent class</span>
+              <div id="legendItems"></div>
+            </div>
+
+            <p class="map-hint">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 9l10 4-4 2-2 4-4-10Z"/><path d="M5 3v3M3 5h3M5 11v.01M11 5h.01"/></svg>
+              <span data-i18n="mapHint">Click a dot to load its curves</span>
+            </p>
+          </section>
+
+          <aside class="detail-panel" aria-label="Selected gauge">
+            <div class="detail-head">
+              <div>
+                <span class="eyebrow" data-i18n="selectedEyebrow">Selected gauge</span>
+                <h2 id="stationHeading">-</h2>
+                <p id="stationLocation">-</p>
+              </div>
+              <button class="action-button" id="exportReportButton" type="button">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H6v18h12V7l-4-4Z"/><path d="M14 3v4h4M9 13h6M9 17h6"/></svg>
+                <span data-i18n="reportBtn">Word report</span>
+              </button>
+            </div>
+
+            <div class="kpi-row">
+              <div class="kpi"><span data-tip="dominant" data-i18n="kpiClass">Most frequent</span><strong id="kpiClass">-</strong></div>
+              <div class="kpi"><span data-tip="events" data-i18n="kpiEvents">Events</span><strong id="kpiEvents">-</strong></div>
+              <div class="kpi"><span data-i18n="kpiYears">Years used</span><strong id="kpiYears">-</strong></div>
+              <div class="kpi"><span data-i18n="kpiStep">Timestep</span><strong id="kpiStep">-</strong></div>
+            </div>
+            <p class="dominant-sentence" id="dominantSentence"></p>
+
+            <section class="card">
+              <div class="card-head">
+                <h3 data-i18n="classesTitle">Event classes</h3>
+                <span class="card-meta" id="quartileSummary">-</span>
+              </div>
+              <div class="class-compare">
+                <div class="cc-row"><span class="cc-label" data-i18n="thisGauge">This gauge</span><div class="class-bar" id="classBar"></div></div>
+                <div class="cc-row"><span class="cc-label" data-i18n="brazilAll">Brazil</span><div class="class-bar ref" id="classBarBrazil"></div></div>
+              </div>
+              <div class="class-legend" id="classLegend"></div>
+              <p class="card-note" data-i18n="classesHelp">Fraction of events in each class.</p>
+            </section>
+
+            <section class="card">
+              <div class="card-head">
+                <h3 data-tip="curves" data-i18n="curvesTitle">Huff curves</h3>
+                <div class="card-tools">
+                  <span class="card-meta" id="curveStatus">-</span>
+                  <button class="mini-button" id="downloadCurveButton" type="button" title="PNG">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>PNG
+                  </button>
+                </div>
+              </div>
+              <div class="curve-panels" id="curvePanels">
+                <button class="curve-panel" type="button" data-q="1">
+                  <span class="cp-head"><b>Q1</b><em id="cpShare1">-</em><small id="cpMae1"></small></span>
+                  <span class="cp-canvas"><canvas id="curvePanel1"></canvas></span>
+                </button>
+                <button class="curve-panel" type="button" data-q="2">
+                  <span class="cp-head"><b>Q2</b><em id="cpShare2">-</em><small id="cpMae2"></small></span>
+                  <span class="cp-canvas"><canvas id="curvePanel2"></canvas></span>
+                </button>
+                <button class="curve-panel" type="button" data-q="3">
+                  <span class="cp-head"><b>Q3</b><em id="cpShare3">-</em><small id="cpMae3"></small></span>
+                  <span class="cp-canvas"><canvas id="curvePanel3"></canvas></span>
+                </button>
+                <button class="curve-panel" type="button" data-q="4">
+                  <span class="cp-head"><b>Q4</b><em id="cpShare4">-</em><small id="cpMae4"></small></span>
+                  <span class="cp-canvas"><canvas id="curvePanel4"></canvas></span>
+                </button>
+              </div>
+              <div class="curve-legend">
+                <span><i class="lg-median"></i><span data-i18n="legMedian">Median</span></span>
+                <span><i class="lg-band"></i><span data-i18n="legBand">10th to 90th percentile</span></span>
+                <span><i class="lg-huff"></i><span data-i18n="legHuff">Huff (1967)</span></span>
+                <span><i class="lg-uniform"></i><span data-i18n="legUniform">Uniform intensity</span></span>
+              </div>
+              <p class="card-note" data-i18n="curvesHelp">Median dimensionless mass curve of each class.</p>
+            </section>
+
+            <section class="card">
+              <div class="card-head">
+                <h3 data-tip="storm" data-i18n="stormTitle">Design storm</h3>
+                <div class="card-tools">
+                  <span class="card-meta" id="stormPeak">-</span>
+                  <button class="mini-button" id="downloadStormChartButton" type="button" title="PNG">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>PNG
+                  </button>
+                </div>
+              </div>
+              <p class="card-note top" data-i18n="stormHelp">Distributes a design depth over a duration.</p>
+              <div class="segmented" role="group" data-i18n-aria="classPick" aria-label="Class">
+                <span class="segmented-label" data-i18n="classPick">Class</span>
+                <div class="quartile-buttons" id="stormQuartileButtons"></div>
+              </div>
+              <div class="storm-controls">
+                <label class="field"><span data-i18n="stormDuration">Duration (h)</span><input id="stormDuration" type="number" min="0.25" step="0.25" value="24" inputmode="decimal" /></label>
+                <label class="field"><span data-i18n="stormDepth">Depth (mm)</span><input id="stormVolume" type="number" min="1" step="1" value="100" inputmode="decimal" /></label>
+                <label class="field"><span data-i18n="stormStep">Time step (min)</span><input id="stormTimestep" type="number" min="1" step="1" value="10" inputmode="numeric" /></label>
+              </div>
+              <div class="chart-box"><canvas id="stormChart"></canvas></div>
+              <div class="button-row">
+                <button class="action-button secondary" id="downloadStormButton" type="button">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg><span data-i18n="csvActive">CSV, this class</span>
+                </button>
+                <button class="action-button secondary" id="downloadAllStormsButton" type="button">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg><span data-i18n="csvAll">CSV, all classes</span>
+                </button>
+              </div>
+            </section>
+
+            <details class="card fold" open>
+              <summary><h3 data-i18n="statsTitle">Class statistics</h3></summary>
+              <div class="table-wrap">
+                <table>
+                  <thead><tr>
+                    <th data-i18n="thClass">Class</th><th data-i18n="thEvents">Events</th><th data-i18n="thDepth">Mean depth</th>
+                    <th data-i18n="thDuration">Mean duration</th><th data-i18n="thPeak">Max. intensity</th><th data-tip="mae">MAE</th>
+                  </tr></thead>
+                  <tbody id="quartileTable"></tbody>
+                </table>
+              </div>
+            </details>
+
+            <details class="card fold">
+              <summary><h3 data-i18n="coefTitle">Polynomial coefficients</h3></summary>
+              <p class="equation">P / P<sub>T</sub> = c<sub>1</sub>t<sup>7</sup> + c<sub>2</sub>t<sup>6</sup> + c<sub>3</sub>t<sup>5</sup> + c<sub>4</sub>t<sup>4</sup> + c<sub>5</sub>t<sup>3</sup> + c<sub>6</sub>t<sup>2</sup> + c<sub>7</sub>t + c<sub>8</sub></p>
+              <dl class="defs">
+                <div><dt>t</dt><dd data-i18n="coefT">Normalized storm time, t / T, from 0 to 1.</dd></div>
+                <div><dt>P / P<sub>T</sub></dt><dd data-i18n="coefP">Cumulative share of the rain at time t.</dd></div>
+                <div><dt>P<sub>T</sub></dt><dd data-i18n="coefPT">Total event depth, or the design depth.</dd></div>
+                <div><dt>c<sub>1</sub> … c<sub>8</sub></dt><dd data-i18n="coefC">Coefficients of each class, listed below.</dd></div>
+              </dl>
+              <div class="table-wrap">
+                <table class="mono">
+                  <thead><tr><th data-i18n="thClass">Class</th><th>c1</th><th>c2</th><th>c3</th><th>c4</th><th>c5</th><th>c6</th><th>c7</th><th>c8</th></tr></thead>
+                  <tbody id="coefficientTable"></tbody>
+                </table>
+              </div>
+            </details>
+
+            <details class="card fold">
+              <summary><h3 data-i18n="metaTitle">Gauge details</h3></summary>
+              <dl class="metadata-grid" id="metadataGrid"></dl>
+            </details>
+          </aside>
+        </div>
+      </section>
+
+      <!-- ===== Dataset ===== -->
+      <section class="view page-view" id="datasetView" hidden>
+        <div class="page">
+          <header class="page-hero">
+            <span class="eyebrow" data-i18n="datasetEyebrow">Dataset</span>
+            <h1 data-i18n="datasetTitle">The gauges and events behind Huff-BR</h1>
+            <p data-i18n="datasetIntro">Quality control, record length and class counts for every catalogued gauge.</p>
+            <p class="stamp"><span data-i18n="updated">Data built</span> <span id="assetStamp">-</span></p>
+          </header>
+          <div class="kpi-row wide">
+            <div class="kpi"><span data-i18n="statGauges">Gauges</span><strong id="dsTotal">-</strong></div>
+            <div class="kpi"><span data-i18n="statCurves">With curves</span><strong id="dsOk">-</strong></div>
+            <div class="kpi"><span data-i18n="statEvents">Events</span><strong id="dsEvents">-</strong></div>
+            <div class="kpi"><span data-i18n="kMedianYears">Median record (years)</span><strong id="medianYears">-</strong></div>
+            <div class="kpi"><span data-i18n="kMedianKge">Median KGE</span><strong id="medianKge">-</strong></div>
+            <div class="kpi"><span data-i18n="kMissing">Median missing data</span><strong id="medianMissing">-</strong></div>
+          </div>
+          <div class="chart-grid">
+            <section class="card"><div class="card-head"><h3 data-i18n="cStatus">Status of the catalogued gauges</h3></div><div class="chart-box"><canvas id="statusChart"></canvas></div></section>
+            <section class="card"><div class="card-head"><h3 data-i18n="cEventShares">Class shares of all events</h3></div><div class="chart-box"><canvas id="eventSharesChart"></canvas></div></section>
+            <section class="card"><div class="card-head"><h3 data-i18n="cDominant">Most frequent class at accepted gauges</h3></div><div class="chart-box"><canvas id="dominantQuartileChart"></canvas></div></section>
+            <section class="card"><div class="card-head"><h3 data-i18n="cEventsHist">Events per gauge</h3></div><div class="chart-box"><canvas id="eventsHistogramChart"></canvas></div></section>
+            <section class="card"><div class="card-head"><h3 data-i18n="cYearsHist">Years of data</h3></div><div class="chart-box"><canvas id="yearsHistogramChart"></canvas></div></section>
+          </div>
+          <div class="chart-grid">
+            <section class="card">
+              <div class="card-head"><h3 data-i18n="tStates">States</h3><span class="card-meta" data-i18n="byEvents">by event count</span></div>
+              <div class="table-wrap"><table>
+                <thead><tr><th data-i18n="thName">Name</th><th data-i18n="thGauges">Gauges</th><th data-i18n="thEvents">Events</th><th data-i18n="thClass">Class</th><th data-i18n="thKge">KGE</th></tr></thead>
+                <tbody id="stateSummaryTable"></tbody>
+              </table></div>
+            </section>
+            <section class="card">
+              <div class="card-head"><h3 data-i18n="tBiomes">Biomes</h3><span class="card-meta" data-i18n="byEvents">by event count</span></div>
+              <div class="table-wrap"><table>
+                <thead><tr><th data-i18n="thName">Name</th><th data-i18n="thGauges">Gauges</th><th data-i18n="thEvents">Events</th><th data-i18n="thClass">Class</th><th data-i18n="thKge">KGE</th></tr></thead>
+                <tbody id="biomeSummaryTable"></tbody>
+              </table></div>
+            </section>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===== About and methods ===== -->
+      <section class="view page-view" id="aboutView" hidden>
+        <article class="page prose">
+          <header class="page-hero">
+            <span class="eyebrow" data-i18n="aboutEyebrow">About and methods</span>
+            <h1 data-i18n="aboutTitle">Empirical Huff curves for Brazil</h1>
+            <p class="lead" data-i18n-html="aboutLeadHtml"></p>
+          </header>
+          <div class="about-grid">
+            <section class="card"><h2 data-i18n="aboutDataTitle">Data</h2><p data-i18n-html="aboutDataHtml"></p></section>
+            <section class="card"><h2 data-i18n="aboutEventsTitle">Events and classes</h2><p data-i18n-html="aboutEventsHtml"></p></section>
+            <section class="card"><h2 data-i18n="aboutFindingsTitle">Main findings</h2><p data-i18n-html="aboutFindingsHtml"></p></section>
+            <section class="card"><h2 data-i18n="aboutUseTitle">Using the curves</h2><p data-i18n-html="aboutUseHtml"></p></section>
+          </div>
+          <section class="card cite-card">
+            <h2 data-i18n="aboutCiteTitle">How to cite</h2>
+            <p data-i18n-html="aboutCiteHtml"></p>
+            <h2 data-i18n="aboutLinksTitle">Data and code</h2>
+            <ul class="link-list">
+              <li><a href="https://doi.org/10.5281/zenodo.21245555" target="_blank" rel="noopener"><span data-i18n="aboutZenodo">Curves, coefficients and code (Zenodo)</span> <small>doi:10.5281/zenodo.21245555</small></a></li>
+              <li><a href="https://doi.org/10.5281/zenodo.18883358" target="_blank" rel="noopener"><span data-i18n="aboutUniplu">UNIPLU-BR rain-gauge data (Zenodo)</span> <small>doi:10.5281/zenodo.18883358</small></a></li>
+              <li><a href="https://github.com/marcusnobrega-eng/Huff_Curves_BR" target="_blank" rel="noopener" id="codeLink"><span data-i18n="aboutCode">Source code (GitHub)</span> <small>github.com/marcusnobrega-eng</small></a></li>
+            </ul>
+          </section>
+        </article>
+      </section>
+    </main>
+
+    <!-- ===== First-visit guide ===== -->
+    <div class="welcome-overlay hidden" id="welcomeModal" role="dialog" aria-modal="true" aria-labelledby="welcomeModalTitle">
+      <section class="welcome-card">
+        <button class="modal-close" id="modalClose" type="button" data-i18n-aria="close" aria-label="Close">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+        </button>
+        <span class="welcome-kicker" data-i18n="wKicker">Start here</span>
+
+        <div class="welcome-steps" id="welcomeSteps">
+          <!-- 0 -->
+          <article class="welcome-step" id="welcomeStep0" data-step="0">
+            <div class="welcome-language">
+              <span class="eyebrow" data-i18n="languageLabel">Language</span>
+              <div class="language-switch" role="group" aria-label="Language">
+                <button class="language-button" type="button" data-language="en">EN</button>
+                <button class="language-button" type="button" data-language="pt">PT</button>
+              </div>
+            </div>
+            <div class="welcome-lockup">
+              <span class="brand-mark big" aria-hidden="true">
+                <svg viewBox="0 0 124 124"><rect width="124" height="124" rx="26" fill="#16324F"/><rect x="20" y="52" width="18" height="50" rx="3.5" fill="#D2593A"/><rect x="43" y="70" width="18" height="32" rx="3.5" fill="#DFE8F1" opacity=".85"/><rect x="66" y="80" width="18" height="22" rx="3.5" fill="#DFE8F1" opacity=".6"/><rect x="89" y="88" width="18" height="14" rx="3.5" fill="#DFE8F1" opacity=".4"/><path class="hw-logo-curve" pathLength="1" d="M18 104C30 58 52 36 108 26" fill="none" stroke="#FFFFFF" stroke-width="6.5" stroke-linecap="round"/></svg>
+              </span>
+              <span class="brand-copy"><strong>Huff<span>-BR</span></strong><small data-i18n="brandTag">Empirical Huff curves</small></span>
+            </div>
+            <h2 id="welcomeModalTitle" data-i18n="w0Title">Rainfall timing for design in Brazil</h2>
+            <p data-i18n="w0Body">Huff-BR gives the Huff curves of 3,445 Brazilian rain gauges.</p>
+            <div class="welcome-stats">
+              <span class="hw-stat"><b data-count="9641">0</b><span data-i18n="w0Stat1">catalogued gauges</span></span>
+              <span class="hw-stat"><b data-count="3445">0</b><span data-i18n="w0Stat2">gauges with curves</span></span>
+              <span class="hw-stat"><b data-count="971028">0</b><span data-i18n="w0Stat3">rainfall events</span></span>
+            </div>
+          </article>
+
+          <article class="welcome-step" id="welcomeStep1" data-step="1" hidden>
+            <span class="step-number">01</span>
+            <h2 data-i18n="w1Title"></h2>
+            <p data-i18n="w1Body"></p>
+            <div class="hw-art"><svg class="guide-art" id="guideArt1" role="img" aria-hidden="true"></svg></div>
+          </article>
+
+          <article class="welcome-step" id="welcomeStep2" data-step="2" hidden>
+            <span class="step-number">02</span>
+            <h2 data-i18n="w2Title"></h2>
+            <p data-i18n="w2Body"></p>
+            <div class="hw-art"><svg class="guide-art" id="guideArt2" role="img" aria-hidden="true"></svg></div>
+          </article>
+
+          <article class="welcome-step" id="welcomeStep3" data-step="3" hidden>
+            <span class="step-number">03</span>
+            <h2 data-i18n="w3Title"></h2>
+            <p data-i18n="w3Body"></p>
+            <div class="hw-art"><svg class="guide-art" id="guideArt3" role="img" aria-hidden="true"></svg></div>
+          </article>
+
+          <article class="welcome-step" id="welcomeStep4" data-step="4" hidden>
+            <span class="step-number">04</span>
+            <h2 data-i18n="w4Title"></h2>
+            <p data-i18n="w4Body"></p>
+            <div class="hw-art"><svg class="guide-art" id="guideArt4" role="img" aria-hidden="true"></svg></div>
+            <label class="modal-dont-show"><input type="checkbox" id="modalDontShow" /> <span data-i18n="dontShow">Don’t show this again</span></label>
+            <p class="shortcut-note" data-i18n="shortcuts">Shortcuts: / search · ↑ ↓ gauges · ? this guide</p>
+          </article>
+        </div>
+
+        <footer class="welcome-footer">
+          <div class="welcome-dots">
+            <button class="modal-dot active" data-go="0" type="button" aria-label="1"></button>
+            <button class="modal-dot" data-go="1" type="button" aria-label="2"></button>
+            <button class="modal-dot" data-go="2" type="button" aria-label="3"></button>
+            <button class="modal-dot" data-go="3" type="button" aria-label="4"></button>
+            <button class="modal-dot" data-go="4" type="button" aria-label="5"></button>
+          </div>
+          <div class="welcome-actions">
+            <button class="action-button secondary" id="modalPrev" type="button">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6"/></svg><span data-i18n="back">Back</span>
+            </button>
+            <button class="action-button primary" id="modalNext" type="button">
+              <span id="modalNextLabel" data-i18n="next">Next</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+            </button>
+          </div>
+        </footer>
+      </section>
+    </div>
+
+    <div class="info-tip-popup" id="infoTipPopup" role="tooltip"></div>
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/docx@7.8.2/build/index.js"></script>
+    <script src="i18n.js?v=22"></script>
+    <script src="guide.js?v=30"></script>
     <script src="data/bootstrap.js"></script>
-    <script src="app.js?v=8"></script>
+    <script src="app.js?v=30"></script>
   </body>
 </html>

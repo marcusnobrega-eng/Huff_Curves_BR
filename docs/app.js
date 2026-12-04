@@ -1,10 +1,27 @@
+/* Huff-BR web application. Text comes from i18n.js (t), data from data/bootstrap.js. */
+
+// Paper colours (ocean to ember), shared with the WRR figures.
 const Q_COLORS = {
-  1: '#e84d4f',
-  2: '#f4b63f',
-  3: '#2cb7b0',
-  4: '#7c5cff',
-  none: '#7f8a91',
+  1: '#24557F',
+  2: '#45A29E',
+  3: '#DA8A2E',
+  4: '#A23B3B',
+  none: '#A3B0BD',
 };
+
+// Original Huff (1967) curves at 5% steps, from the polynomial coefficients used for the paper figures
+// (src/huff_curves_br/constants.py, clipped to 0-1 and made non-decreasing).
+const HUFF_1967_TAU = Array.from({ length: 21 }, (_, i) => Math.round(i * 5) / 100);
+const HUFF_1967 = {
+  1: [0, 0.173, 0.315, 0.431, 0.524, 0.6, 0.661, 0.711, 0.752, 0.786, 0.815, 0.84, 0.862, 0.883, 0.902, 0.92, 0.938, 0.955, 0.971, 0.985, 1],
+  2: [0, 0.048, 0.076, 0.107, 0.153, 0.22, 0.306, 0.404, 0.506, 0.603, 0.69, 0.762, 0.817, 0.856, 0.883, 0.903, 0.922, 0.943, 0.967, 0.988, 1],
+  3: [0, 0.02, 0.057, 0.096, 0.129, 0.158, 0.184, 0.216, 0.259, 0.316, 0.39, 0.478, 0.576, 0.676, 0.769, 0.846, 0.9, 0.93, 0.941, 0.953, 1],
+  4: [0, 0.029, 0.051, 0.073, 0.099, 0.128, 0.16, 0.193, 0.224, 0.254, 0.283, 0.312, 0.346, 0.389, 0.444, 0.517, 0.607, 0.713, 0.826, 0.93, 1],
+};
+
+const INK = '#13283D';
+const MUTED = '#586B7E';
+const GRID = 'rgba(19, 40, 61, 0.08)';
 
 const state = {
   manifest: null,
@@ -18,17 +35,102 @@ const state = {
   markerByStation: {},
   charts: {},
   curveCache: {},
+  view: 'atlasView',
 };
+
+if (window.Chart) {
+  Chart.defaults.font.family = '"DM Sans", system-ui, sans-serif';
+  Chart.defaults.font.size = 11.5;
+  Chart.defaults.color = MUTED;
+  Chart.defaults.plugins.tooltip.backgroundColor = '#16324F';
+  Chart.defaults.plugins.tooltip.titleFont = { weight: '700' };
+  Chart.defaults.plugins.tooltip.padding = 9;
+  Chart.defaults.plugins.tooltip.cornerRadius = 8;
+  Chart.defaults.plugins.tooltip.boxPadding = 4;
+  Chart.defaults.animation.duration = 520;
+}
+
+
+// Draws the value of each bar at its end, for charts that set options.plugins.valueLabels.format.
+const valueLabelsPlugin = {
+  id: 'valueLabels',
+  afterDatasetsDraw(chart, args, opts) {
+    if (!opts || typeof opts.format !== 'function') return;
+    const { ctx } = chart;
+    const horizontal = chart.options.indexAxis === 'y';
+    ctx.save();
+    ctx.font = '600 11px "DM Sans", system-ui, sans-serif';
+    ctx.fillStyle = '#13283D';
+    chart.data.datasets.forEach((dataset, di) => {
+      const meta = chart.getDatasetMeta(di);
+      if (meta.hidden || meta.type !== 'bar') return;
+      meta.data.forEach((bar, i) => {
+        const label = opts.format(dataset.data[i], i);
+        if (!label) return;
+        if (horizontal) {
+          ctx.textAlign = 'left';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(label, bar.x + 6, bar.y);
+        } else {
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'bottom';
+          ctx.fillText(label, bar.x, bar.y - 4);
+        }
+      });
+    });
+    ctx.restore();
+  },
+};
+
+// Marks the peak bar of the design hyetograph with its intensity.
+const peakLabelPlugin = {
+  id: 'peakLabel',
+  afterDatasetsDraw(chart, args, opts) {
+    if (!opts || !opts.text) return;
+    const meta = chart.getDatasetMeta(0);
+    const bar = meta && meta.data && meta.data[opts.index];
+    if (!bar) return;
+    const { ctx } = chart;
+    ctx.save();
+    ctx.font = '700 11px "DM Sans", system-ui, sans-serif';
+    const w = ctx.measureText(opts.text).width + 12;
+    let x = bar.x + 8;
+    if (x + w > chart.chartArea.right) x = bar.x - 8 - w;
+    const y = Math.max(chart.chartArea.top + 2, bar.y - 4);
+    ctx.fillStyle = 'rgba(251, 252, 253, 0.95)';
+    ctx.strokeStyle = '#BCC8D4';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(x, y, w, 20, 6); else ctx.rect(x, y, w, 20);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#13283D';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(opts.text, x + 6, y + 10.5);
+    ctx.restore();
+  },
+};
+if (window.Chart) Chart.register(valueLabelsPlugin, peakLabelPlugin);
 
 const map = L.map('map', {
   preferCanvas: true,
   zoomControl: true,
+  zoomSnap: 0.5,
 }).setView([-14.5, -52.5], 4);
 
-L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', {
-  attribution: 'CARTO',
-  maxZoom: 18,
-}).addTo(map);
+// Carto basemaps now need an API key; both layers below are free and keyless.
+const basemaps = {
+  'Light gray': L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}', {
+    attribution: 'Tiles &copy; Esri &mdash; Esri, DeLorme, NAVTEQ',
+    maxZoom: 16,
+  }),
+  OpenStreetMap: L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+    maxZoom: 19,
+  }),
+};
+basemaps['Light gray'].addTo(map);
+L.control.layers(basemaps, null, { position: 'bottomleft' }).addTo(map);
 
 function byId(id) {
   return document.getElementById(id);
@@ -37,6 +139,10 @@ function byId(id) {
 function setText(id, value) {
   const node = byId(id);
   if (node) node.textContent = value;
+}
+
+function locale() {
+  return (window.HuffI18n && window.HuffI18n.locale) || undefined;
 }
 
 function numberValue(value) {
@@ -48,19 +154,13 @@ function numberValue(value) {
 function fmt(value, digits = 0) {
   const number = numberValue(value);
   if (number === null) return '-';
-  return number.toLocaleString(undefined, {
-    maximumFractionDigits: digits,
-    minimumFractionDigits: 0,
-  });
+  return number.toLocaleString(locale(), { maximumFractionDigits: digits, minimumFractionDigits: 0 });
 }
 
 function fmtFixed(value, digits = 2) {
   const number = numberValue(value);
   if (number === null) return '-';
-  return number.toLocaleString(undefined, {
-    maximumFractionDigits: digits,
-    minimumFractionDigits: digits,
-  });
+  return number.toLocaleString(locale(), { maximumFractionDigits: digits, minimumFractionDigits: digits });
 }
 
 function fmtPercentFraction(value, digits = 0) {
@@ -85,8 +185,25 @@ function qColor(value) {
   return Q_COLORS[q] || Q_COLORS.none;
 }
 
+function qBadge(value) {
+  const q = numberValue(value);
+  return `<span class="q-badge" style="background:${qColor(q)}">${q ? `Q${q}` : '–'}</span>`;
+}
+
 function statusLabel(status) {
-  return status ? String(status).replace(/_/g, ' ') : '-';
+  if (!status) return '-';
+  const key = `status_${status}`;
+  const text = t(key);
+  return text === key ? String(status).replace(/_/g, ' ') : text;
+}
+
+function reasonLabel(reason) {
+  if (!reason) return '-';
+  return String(reason).split(',').map((part) => {
+    const key = `reason_${part.trim()}`;
+    const text = t(key);
+    return text === key ? part.replace(/_/g, ' ') : text;
+  }).join('; ');
 }
 
 function stationPlace(station) {
@@ -101,21 +218,23 @@ function stationSearchText(station) {
     station.state_name,
     station.region_name,
     station.biome_name,
+    station.network,
     station.status,
-  ].filter(Boolean).join(' ').toLowerCase();
+  ].filter(Boolean).join(' ').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
 }
 
 function markerRadius(station) {
+  if (station.status !== 'ok') return 2.6;
   const events = numberValue(station.n_events) || 0;
-  return Math.max(4, Math.min(14, 4 + Math.sqrt(events) / 6));
+  return Math.max(3.5, Math.min(12, 3 + Math.sqrt(events) / 6.5));
 }
 
-function chartTextColor() {
-  return getComputedStyle(document.documentElement).getPropertyValue('--muted').trim() || '#aab3b7';
-}
-
-function chartGridColor() {
-  return 'rgba(255,255,255,0.08)';
+function hexAlpha(hex, alpha) {
+  const h = hex.replace('#', '');
+  const r = parseInt(h.slice(0, 2), 16);
+  const g = parseInt(h.slice(2, 4), 16);
+  const b = parseInt(h.slice(4, 6), 16);
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 }
 
 function destroyChart(id) {
@@ -129,9 +248,12 @@ function makeChart(id, config) {
   destroyChart(id);
   const node = byId(id);
   if (!node) return null;
-  node.style.width = '100%';
   state.charts[id] = new Chart(node, config);
   return state.charts[id];
+}
+
+function axisTitle(text) {
+  return { display: true, text, color: MUTED, font: { weight: '600', size: 11.5 } };
 }
 
 function baseChartOptions(extra = {}) {
@@ -139,27 +261,12 @@ function baseChartOptions(extra = {}) {
     responsive: true,
     maintainAspectRatio: false,
     plugins: {
-      legend: {
-        labels: {
-          color: chartTextColor(),
-          boxWidth: 12,
-          boxHeight: 12,
-        },
-      },
-      tooltip: {
-        intersect: false,
-        mode: 'nearest',
-      },
+      legend: { labels: { color: INK, boxWidth: 12, boxHeight: 12, usePointStyle: true, pointStyle: 'rectRounded' } },
+      tooltip: { intersect: false, mode: 'nearest' },
     },
     scales: {
-      x: {
-        ticks: { color: chartTextColor(), maxTicksLimit: 8 },
-        grid: { color: chartGridColor() },
-      },
-      y: {
-        ticks: { color: chartTextColor() },
-        grid: { color: chartGridColor() },
-      },
+      x: { ticks: { color: MUTED, maxTicksLimit: 8 }, grid: { color: GRID }, border: { color: '#BCC8D4' } },
+      y: { ticks: { color: MUTED }, grid: { color: GRID }, border: { color: '#BCC8D4' } },
     },
   }, extra);
 }
@@ -168,30 +275,18 @@ function populateFilters() {
   const statusFilter = byId('statusFilter');
   const stateFilter = byId('stateFilter');
   const biomeFilter = byId('biomeFilter');
-
-  const statuses = Array.from(new Set(state.stations.map((s) => s.status).filter(Boolean))).sort();
-  statuses.forEach((status) => {
-    const option = document.createElement('option');
-    option.value = status;
-    option.textContent = statusLabel(status);
-    statusFilter.appendChild(option);
+  [statusFilter, stateFilter, biomeFilter].forEach((select) => {
+    while (select.options.length > 1) select.remove(1);
   });
+
+  const statuses = Array.from(new Set(state.stations.map((s) => s.status).filter(Boolean))).sort((a, b) => (a === 'ok' ? -1 : b === 'ok' ? 1 : a.localeCompare(b)));
+  statuses.forEach((status) => statusFilter.add(new Option(statusLabel(status), status)));
 
   const states = Array.from(new Set(state.stations.map((s) => s.state_abbrev).filter(Boolean))).sort();
-  states.forEach((uf) => {
-    const option = document.createElement('option');
-    option.value = uf;
-    option.textContent = uf;
-    stateFilter.appendChild(option);
-  });
+  states.forEach((uf) => stateFilter.add(new Option(uf, uf)));
 
-  const biomes = Array.from(new Set(state.stations.map((s) => s.biome_name).filter(Boolean))).sort();
-  biomes.forEach((biome) => {
-    const option = document.createElement('option');
-    option.value = biome;
-    option.textContent = biome;
-    biomeFilter.appendChild(option);
-  });
+  const biomes = Array.from(new Set(state.stations.map((s) => s.biome_name).filter(Boolean))).sort((a, b) => a.localeCompare(b, 'pt'));
+  biomes.forEach((biome) => biomeFilter.add(new Option(biome, biome)));
 }
 
 function renderGlobalStats() {
@@ -199,6 +294,9 @@ function renderGlobalStats() {
   setText('totalStations', fmt(totals.stations));
   setText('okStations', fmt(totals.ok_stations));
   setText('totalEvents', fmt(totals.events));
+  setText('dsTotal', fmt(totals.stations));
+  setText('dsOk', fmt(totals.ok_stations));
+  setText('dsEvents', fmt(totals.events));
   setText('medianYears', fmtFixed(totals.median_years_span, 1));
   setText('medianKge', fmtFixed(totals.median_kge_mean, 3));
   setText('medianMissing', fmtPercentFraction(totals.median_missing_fraction, 1));
@@ -207,45 +305,21 @@ function renderGlobalStats() {
 
 function renderLegend() {
   const legend = byId('legendItems');
-  legend.innerHTML = '';
-  const note = document.createElement('div');
-  note.className = 'legend-note';
-  note.textContent = 'Color shows dominant quartile. Dot size increases with the number of valid rainfall events.';
-  legend.appendChild(note);
-
-  const colorTitle = document.createElement('div');
-  colorTitle.className = 'legend-subtitle';
-  colorTitle.textContent = 'Color: dominant Huff quartile';
-  legend.appendChild(colorTitle);
-
-  [
-    ['1', '1st quartile (early peak)'],
-    ['2', '2nd quartile'],
-    ['3', '3rd quartile'],
-    ['4', '4th quartile (late peak)'],
-    ['none', 'No dominant quartile'],
-  ].forEach(([key, label]) => {
-    const item = document.createElement('div');
-    item.className = 'legend-item';
-    item.innerHTML = `<span><span class="legend-swatch" style="background:${Q_COLORS[key]}"></span> ${label}</span><strong>${key === 'none' ? '-' : key}</strong>`;
-    legend.appendChild(item);
-  });
-
-  const size = document.createElement('div');
-  size.className = 'size-legend';
-  size.innerHTML = `
-    <span class="size-title">Dot size: event count</span>
-    <div class="size-row">
-      <span><i class="dot small"></i> low</span>
-      <span><i class="dot medium"></i> medium</span>
-      <span><i class="dot large"></i> high</span>
-    </div>
-  `;
-  legend.appendChild(size);
+  const rows = [1, 2, 3, 4].map((q) => `
+    <div class="legend-item"><span class="legend-swatch" style="background:${Q_COLORS[q]}"></span><strong>Q${q}</strong><span>${t(`qDesc${q}`)}</span></div>`).join('');
+  // marker radius follows markerRadius(): 3 + sqrt(n) / 6.5
+  const size = (n) => Math.max(3.5, Math.min(12, 3 + Math.sqrt(n) / 6.5)) * 2;
+  legend.innerHTML = `
+    <p class="legend-note">${t('legendNote')}</p>
+    ${rows}
+    <div class="legend-item"><span class="legend-swatch" style="background:${Q_COLORS.none};width:7px;height:7px;margin:0 2px"></span><strong>–</strong><span>${t('noClass')}</span></div>
+    <div class="size-legend"><span>${t('sizeTitle')}</span>
+      ${[100, 1000, 2500].map((n) => `<span><i style="width:${size(n)}px;height:${size(n)}px"></i>${fmt(n)}</span>`).join('')}
+    </div>`;
 }
 
 function stationPassesFilters(station) {
-  const query = byId('stationSearch').value.trim().toLowerCase();
+  const query = byId('stationSearch').value.trim().toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
   const status = byId('statusFilter').value;
   const quartile = byId('quartileFilter').value;
   const stateFilter = byId('stateFilter').value;
@@ -267,51 +341,64 @@ function applyFilters() {
   state.filtered = state.stations.filter(stationPassesFilters);
   renderStationList();
   renderMarkers();
-  setText('visibleCount', `${fmt(state.filtered.length)} visible`);
+  setText('visibleCount', t('shown', { n: fmt(state.filtered.length) }));
 }
 
-function renderStationList() {
-  const list = byId('stationList');
-  list.innerHTML = '';
-  const sorted = state.filtered.slice().sort((a, b) => {
+function sortedFiltered() {
+  return state.filtered.slice().sort((a, b) => {
     const aOk = a.status === 'ok' ? 1 : 0;
     const bOk = b.status === 'ok' ? 1 : 0;
     if (aOk !== bOk) return bOk - aOk;
     return (numberValue(b.n_events) || 0) - (numberValue(a.n_events) || 0);
   });
+}
 
-  sorted.slice(0, 320).forEach((station) => {
+function renderStationList() {
+  const list = byId('stationList');
+  list.innerHTML = '';
+  const sorted = sortedFiltered();
+  const frag = document.createDocumentFragment();
+
+  sorted.slice(0, 320).forEach((station, index) => {
     const button = document.createElement('button');
     button.type = 'button';
+    button.setAttribute('role', 'listitem');
     button.className = `station-item ${state.selected && state.selected.station_id === station.station_id ? 'active' : ''}`;
-    button.style.borderLeftColor = qColor(station.dominant_quartile);
+    button.style.setProperty('--item-color', qColor(station.dominant_quartile));
+    if (index < 24) button.style.animationDelay = `${index * 18}ms`;
+    else button.style.animation = 'none';
+    const meta = station.status === 'ok'
+      ? `<span class="pill">${fmt(station.n_events)} ${t('events')}</span><span class="pill">${fmtFixed(station.years_span, 1)} ${t('yr')}</span><span class="pill">${station.network || 'ANA'}</span>`
+      : `<span class="pill">${statusLabel(station.status)}</span>`;
     button.innerHTML = `
-      <strong>Station ${station.station_id}</strong>
-      <span>${stationPlace(station)}</span>
-      <div class="pill-row">
-        <span class="pill">${statusLabel(station.status)}</span>
-        <span class="pill">${quartileLabel(station.dominant_quartile)}</span>
-        <span class="pill">${fmt(station.n_events)} events</span>
-        <span class="pill">${fmtFixed(station.years_span, 1)} yr</span>
-      </div>
-    `;
+      <strong>${t('gauge')} ${station.station_id}</strong>
+      ${qBadge(station.dominant_quartile)}
+      <span class="si-place">${stationPlace(station)}</span>
+      <span class="si-meta">${meta}</span>`;
     button.addEventListener('click', () => selectStation(station.station_id, true));
-    list.appendChild(button);
+    frag.appendChild(button);
   });
 
   if (sorted.length > 320) {
     const note = document.createElement('div');
     note.className = 'empty-state';
-    note.textContent = `Showing 320 of ${fmt(sorted.length)} filtered stations.`;
-    list.appendChild(note);
+    note.textContent = t('showingOf', { n: fmt(320), total: fmt(sorted.length) });
+    frag.appendChild(note);
   }
-
   if (!sorted.length) {
     const empty = document.createElement('div');
     empty.className = 'empty-state';
-    empty.textContent = 'No stations match the filters.';
-    list.appendChild(empty);
+    empty.textContent = t('noMatch');
+    frag.appendChild(empty);
   }
+  list.appendChild(frag);
+}
+
+function markerTooltip(station) {
+  const cls = station.status === 'ok'
+    ? `${quartileLabel(station.dominant_quartile)} · ${fmt(station.n_events)} ${t('events')}`
+    : statusLabel(station.status);
+  return `<b>${t('gauge')} ${station.station_id}</b><br>${stationPlace(station)}<br>${cls}`;
 }
 
 function renderMarkers() {
@@ -321,23 +408,46 @@ function renderMarkers() {
   state.markers.clearLayers();
   state.markerByStation = {};
 
-  state.filtered.forEach((station) => {
+  // gauges without curves first, so the coloured gauges sit on top
+  const ordered = state.filtered.slice().sort((a, b) => (a.status === 'ok') - (b.status === 'ok'));
+  ordered.forEach((station) => {
     const lat = numberValue(station.lat);
     const lon = numberValue(station.lon);
     if (lat === null || lon === null) return;
+    const ok = station.status === 'ok';
     const marker = L.circleMarker([lat, lon], {
       radius: markerRadius(station),
-      color: '#101214',
-      weight: 1.2,
-      opacity: 0.9,
+      color: ok ? '#FFFFFF' : '#8C9AAA',
+      weight: ok ? 0.9 : 0.4,
+      opacity: ok ? 0.95 : 0.6,
       fillColor: qColor(station.dominant_quartile),
-      fillOpacity: station.status === 'ok' ? 0.82 : 0.38,
+      fillOpacity: ok ? 0.88 : 0.35,
     });
-    marker.bindTooltip(`Station ${station.station_id}<br>${stationPlace(station)}<br>${quartileLabel(station.dominant_quartile)} · ${fmt(station.n_events)} events`);
+    marker.bindTooltip(markerTooltip(station), { direction: 'top', offset: [0, -4] });
     marker.on('click', () => selectStation(station.station_id, false));
     marker.addTo(state.markers);
     state.markerByStation[station.station_id] = marker;
   });
+  highlightSelectedMarker();
+}
+
+function highlightSelectedMarker() {
+  if (state.highlight) {
+    map.removeLayer(state.highlight);
+    state.highlight = null;
+  }
+  const station = state.selected;
+  if (!station) return;
+  const lat = numberValue(station.lat);
+  const lon = numberValue(station.lon);
+  if (lat === null || lon === null) return;
+  state.highlight = L.circleMarker([lat, lon], {
+    radius: markerRadius(station) + 6,
+    color: '#D2593A',
+    weight: 3,
+    fill: false,
+    interactive: false,
+  }).addTo(map);
 }
 
 function fitFiltered() {
@@ -348,35 +458,50 @@ function fitFiltered() {
   map.fitBounds(latLngs, { padding: [28, 28], maxZoom: 9 });
 }
 
+function meanMae(station) {
+  const maes = [1, 2, 3, 4].map((q) => (station.quartiles?.[String(q)] || {}).mae).filter((v) => v != null);
+  return maes.length ? maes.reduce((a, b) => a + b, 0) / maes.length : null;
+}
+
 function renderSelectedCard(station) {
   setText('selectedStatus', statusLabel(station.status));
-  setText('selectedTitle', `Station ${station.station_id}`);
+  setText('selectedTitle', `${t('gauge')} ${station.station_id}`);
   setText('selectedSubtitle', stationPlace(station));
   setText('selectedQuartile', quartileLabel(station.dominant_quartile));
   setText('selectedEvents', fmt(station.n_events));
-  const maes = [1, 2, 3, 4].map((q) => (station.quartiles?.[String(q)] || {}).mae).filter((v) => v != null);
-  const mae_mean = maes.length ? maes.reduce((a, b) => a + b, 0) / maes.length : null;
-  setText('selectedKge', fmtFixed(mae_mean, 3));
+  setText('selectedKge', fmtFixed(meanMae(station), 3));
+  const card = byId('selectedCard');
+  card.classList.remove('flash');
+  void card.offsetWidth;
+  card.classList.add('flash');
 }
 
-function metadataItems(station) {
+function metadataItems(station, english = false) {
+  const L_ = (key) => (english && window.HuffI18n ? window.HuffI18n.tEn(key) : t(key));
+  const sLabel = (s) => (english && window.HuffI18n ? (window.HuffI18n.tEn(`status_${s}`) || s) : statusLabel(s));
+  const rLabel = (r) => {
+    if (!r) return '-';
+    return english && window.HuffI18n
+      ? String(r).split(',').map((p) => window.HuffI18n.tEn(`reason_${p.trim()}`)).join('; ')
+      : reasonLabel(r);
+  };
   return [
-    ['Station ID', station.station_id],
-    ['Municipality', station.municipality_name],
-    ['State', station.state_name || station.state_abbrev],
-    ['Region', station.region_name],
-    ['Biome', station.biome_name],
-    ['Status', statusLabel(station.status)],
-    ['Reason', station.status_reason],
-    ['Record span', `${station.first_timestamp || '-'} to ${station.last_timestamp || '-'}`],
-    ['Years used', fmtFixed(station.years_span, 2)],
-    ['Observations', fmt(station.n_observations)],
-    ['Missing', fmtPercentFraction(station.missing_fraction, 1)],
-    ['Timestep', `${fmt(station.dt_min)} min`],
-    ['Max daily rain', `${fmtFixed(station.max_daily_mm, 1)} mm`],
-    ['Median event volume', `${fmtFixed(station.event_volume_median_mm, 1)} mm`],
-    ['P90 event duration', `${fmtFixed(station.event_duration_p90_h, 1)} h`],
-    ['P95 peak intensity', `${fmtFixed(station.event_peak_intensity_p95_mm_h, 1)} mm/h`],
+    [L_('mId'), station.station_id],
+    [L_('mNetwork'), station.network || 'ANA'],
+    [L_('mMunicipality'), station.municipality_name],
+    [L_('mState'), station.state_name || station.state_abbrev],
+    [L_('mRegion'), station.region_name],
+    [L_('mBiome'), station.biome_name],
+    [L_('mStatus'), sLabel(station.status)],
+    [L_('mReason'), station.status_reason ? rLabel(station.status_reason) : '-'],
+    [L_('mSpan'), `${(station.first_timestamp || '-').slice(0, 10)} ${L_('to')} ${(station.last_timestamp || '-').slice(0, 10)}`],
+    [L_('mYears'), fmtFixed(station.years_span, 2)],
+    [L_('mObs'), fmt(station.n_observations)],
+    [L_('mMissing'), fmtPercentFraction(station.missing_fraction, 1)],
+    [L_('mStep'), `${fmt(station.dt_min)} min`],
+    [L_('mMedVol'), `${fmtFixed(station.event_volume_median_mm, 1)} mm`],
+    [L_('mP90Dur'), `${fmtFixed(station.event_duration_p90_h, 1)} h`],
+    [L_('mP95Int'), `${fmtFixed(station.event_peak_intensity_p95_mm_h, 1)} mm/h`],
   ];
 }
 
@@ -397,13 +522,12 @@ function renderQuartileTable(station) {
     const rec = station.quartiles[String(q)] || {};
     const tr = document.createElement('tr');
     tr.innerHTML = `
-      <td><span class="pill" style="border-color:${Q_COLORS[q]};">${quartileLabel(q)}</span></td>
-      <td>${fmt(rec.n_events)} (${fmtPercentValue(rec.percent_events, 1)})</td>
+      <td><span class="q-cell"><span class="legend-swatch" style="background:${Q_COLORS[q]}"></span>Q${q}</span></td>
+      <td>${fmt(rec.n_events)} <small>(${fmtPercentValue(rec.percent_events, 1)})</small></td>
       <td>${fmtFixed(rec.avg_volume_mm, 1)} mm</td>
       <td>${fmtFixed(rec.avg_duration_h, 1)} h</td>
       <td>${fmtFixed(rec.max_intensity_mm_h, 1)} mm/h</td>
-      <td>${fmtFixed(rec.mae, 3)}</td>
-    `;
+      <td>${fmtFixed(rec.mae, 3)}</td>`;
     body.appendChild(tr);
   }
 }
@@ -415,34 +539,61 @@ function renderCoefficientTable(station) {
     const rec = station.quartiles[String(q)] || {};
     const coeffs = rec.coefficients || [];
     const tr = document.createElement('tr');
-    tr.innerHTML = `<td>${quartileLabel(q)}</td>${coeffs.map((v) => `<td>${fmtFixed(v, 5)}</td>`).join('')}`;
+    tr.innerHTML = `<td><span class="q-cell"><span class="legend-swatch" style="background:${Q_COLORS[q]}"></span>Q${q}</span></td>${coeffs.map((v) => `<td>${fmtFixed(v, 5)}</td>`).join('')}`;
     body.appendChild(tr);
   }
+}
+
+// One 100% bar of the four classes, labelled inside when the segment is wide enough.
+function classBarHtml(shares) {
+  return shares.map((s, i) => `<div class="class-seg" style="background:${Q_COLORS[i + 1]}" data-w="${(s * 100).toFixed(2)}" title="Q${i + 1} · ${fmt(s * 100, 1)}%">${s >= 0.1 ? `${fmt(s * 100, 0)}%` : ''}</div>`).join('');
+}
+
+function brazilShares() {
+  const e = (state.analytics && state.analytics.event_quartile_counts) || {};
+  const counts = [1, 2, 3, 4].map((q) => numberValue(e[String(q)]) || 0);
+  const total = counts.reduce((a, b) => a + b, 0);
+  return total ? counts.map((c) => c / total) : [0, 0, 0, 0];
 }
 
 function renderEventBreakdown(station) {
   const counts = [1, 2, 3, 4].map((q) => numberValue((station.quartiles[String(q)] || {}).n_events) || 0);
   const total = counts.reduce((acc, value) => acc + value, 0);
-  setText('quartileSummary', `${fmt(total)} events`);
-  makeChart('eventBreakdownChart', {
-    type: 'doughnut',
-    data: {
-      labels: ['Q1', 'Q2', 'Q3', 'Q4'],
-      datasets: [{
-        data: counts,
-        backgroundColor: [Q_COLORS[1], Q_COLORS[2], Q_COLORS[3], Q_COLORS[4]],
-        borderColor: '#15181b',
-        borderWidth: 2,
-      }],
-    },
-    options: {
-      responsive: true,
-      maintainAspectRatio: false,
-      plugins: {
-        legend: { position: 'bottom', labels: { color: chartTextColor(), boxWidth: 12 } },
-      },
-    },
-  });
+  setText('quartileSummary', `${fmt(total)} ${t('events')}`);
+  const bar = byId('classBar');
+  const ref = byId('classBarBrazil');
+  const legend = byId('classLegend');
+  const national = brazilShares();
+  ref.innerHTML = classBarHtml(national);
+  if (!total) {
+    bar.innerHTML = '';
+    legend.innerHTML = '';
+  } else {
+    const shares = counts.map((c) => c / total);
+    bar.innerHTML = classBarHtml(shares);
+    legend.innerHTML = shares.map((s, i) => {
+      const diff = (s - national[i]) * 100;
+      const sign = diff > 0 ? '+' : diff < 0 ? '−' : '±';
+      return `<div style="border-left-color:${Q_COLORS[i + 1]}"><b>Q${i + 1} · ${fmt(s * 100, 1)}%</b><small>${sign}${fmt(Math.abs(diff), 1)} pp · ${t('brazilAll')} ${fmt(national[i] * 100, 1)}%</small></div>`;
+    }).join('');
+  }
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    document.querySelectorAll('#classBar .class-seg, #classBarBrazil .class-seg').forEach((seg) => { seg.style.width = `${seg.dataset.w}%`; });
+  }));
+}
+
+function renderKpis(station) {
+  const q = numberValue(station.dominant_quartile);
+  byId('kpiClass').innerHTML = q ? `<span class="legend-swatch" style="background:${qColor(q)}"></span>Q${q}` : '–';
+  setText('kpiEvents', fmt(station.n_events));
+  setText('kpiYears', fmtFixed(station.years_span, 1));
+  setText('kpiStep', station.dt_min ? `${fmt(station.dt_min)} min` : '-');
+  const sentence = byId('dominantSentence');
+  if (q && station.status === 'ok') {
+    sentence.innerHTML = t('dominantSentence', { q: `<b>Q${q}</b>`, nth: t(`ord${q}`) });
+  } else {
+    sentence.textContent = t('noDominant', { reason: station.status_reason ? reasonLabel(station.status_reason) : statusLabel(station.status) });
+  }
 }
 
 async function fetchCurves(station) {
@@ -461,82 +612,82 @@ async function fetchCurves(station) {
   return curves;
 }
 
-function datasetsForCurves(curves, activeQuartile) {
-  const datasets = [];
-  for (let q = 1; q <= 4; q += 1) {
-    const rec = curves.quartiles[String(q)];
-    if (!rec || !rec.tau || !rec.median) continue;
-    const data = rec.tau.map((tau, idx) => ({ x: tau, y: rec.median[idx] }));
-    datasets.push({
-      label: `Q${q} median`,
-      data,
-      borderColor: Q_COLORS[q],
-      backgroundColor: Q_COLORS[q],
-      borderWidth: q === activeQuartile ? 3 : 2,
-      pointRadius: 0,
-      tension: 0,
-      spanGaps: true,
-    });
-  }
 
-  const active = curves.quartiles[String(activeQuartile)];
-  if (active && active.p10 && active.p90) {
-    datasets.push({
-      label: `Q${activeQuartile} p10`,
-      data: active.tau.map((tau, idx) => ({ x: tau, y: active.p10[idx] })),
-      borderColor: Q_COLORS[activeQuartile],
-      borderDash: [5, 5],
-      borderWidth: 1,
-      pointRadius: 0,
-      tension: 0,
-      spanGaps: true,
-    });
-    datasets.push({
-      label: `Q${activeQuartile} p90`,
-      data: active.tau.map((tau, idx) => ({ x: tau, y: active.p90[idx] })),
-      borderColor: Q_COLORS[activeQuartile],
-      borderDash: [2, 5],
-      borderWidth: 1,
-      pointRadius: 0,
-      tension: 0,
-      spanGaps: true,
-    });
+function curvePanelDatasets(curves, q) {
+  const rec = curves && curves.quartiles[String(q)];
+  const datasets = [];
+  if (rec && rec.p10 && rec.p90) {
+    datasets.push({ label: '__p10', data: rec.tau.map((x, i) => ({ x, y: rec.p10[i] })), borderWidth: 0, pointRadius: 0, fill: false, spanGaps: true, order: 5 });
+    datasets.push({ label: t('curveBand', { q }), data: rec.tau.map((x, i) => ({ x, y: rec.p90[i] })), borderWidth: 0, pointRadius: 0, backgroundColor: hexAlpha(Q_COLORS[q], 0.17), fill: '-1', spanGaps: true, order: 5 });
+  }
+  datasets.push({ label: t('curveUniform'), data: [{ x: 0, y: 0 }, { x: 1, y: 1 }], borderColor: '#A9B6C3', borderDash: [2, 3], borderWidth: 1, pointRadius: 0, order: 6 });
+  datasets.push({ label: t('curveRef', { q }), data: HUFF_1967_TAU.map((x, i) => ({ x, y: HUFF_1967[q][i] })), borderColor: INK, borderDash: [5, 3], borderWidth: 1.3, pointRadius: 0, tension: 0.25, order: 2 });
+  if (rec && rec.tau && rec.median) {
+    datasets.push({ label: t('curveMedian', { q }), data: rec.tau.map((x, i) => ({ x, y: rec.median[i] })), borderColor: Q_COLORS[q], borderWidth: 2.4, pointRadius: 0, pointHoverRadius: 3.5, pointHoverBackgroundColor: Q_COLORS[q], tension: 0.25, spanGaps: true, order: 1 });
   }
   return datasets;
 }
 
-function renderCurveChart(curves) {
-  const active = state.activeStormQuartile || state.selected.dominant_quartile || 1;
-  const datasets = curves ? datasetsForCurves(curves, Number(active)) : [];
-  setText('curveStatus', datasets.length ? 'median, p10, p90' : 'no curve');
-  makeChart('curveChart', {
-    type: 'line',
-    data: { datasets },
-    options: baseChartOptions({
-      parsing: false,
-      plugins: {
-        legend: { position: 'bottom', labels: { color: chartTextColor(), boxWidth: 12 } },
-        tooltip: { intersect: false, mode: 'nearest' },
-      },
-      scales: {
-        x: {
-          type: 'linear',
-          min: 0,
-          max: 1,
-          title: { display: true, text: 'Normalized time', color: chartTextColor() },
-          ticks: { color: chartTextColor(), maxTicksLimit: 6 },
-          grid: { color: chartGridColor() },
+function renderCurvePanels(curves) {
+  const station = state.selected;
+  const active = Number(state.activeStormQuartile || (station && station.dominant_quartile) || 1);
+  setText('curveStatus', curves ? '' : t('noCurve'));
+  const total = station ? [1, 2, 3, 4].reduce((acc, q) => acc + (numberValue((station.quartiles[String(q)] || {}).n_events) || 0), 0) : 0;
+  [1, 2, 3, 4].forEach((q) => {
+    const rec = station && station.quartiles[String(q)] ? station.quartiles[String(q)] : {};
+    const n = numberValue(rec.n_events) || 0;
+    setText(`cpShare${q}`, total ? t('panelShare', { p: `${fmt((n / total) * 100, 1)}%` }) : '-');
+    setText(`cpMae${q}`, rec.mae != null ? t('panelMae', { v: fmtFixed(rec.mae, 3) }) : '');
+    const panel = document.querySelector(`.curve-panel[data-q="${q}"]`);
+    if (panel) {
+      panel.classList.toggle('active', q === active);
+      panel.style.setProperty('--panel-color', Q_COLORS[q]);
+      panel.setAttribute('aria-pressed', q === active ? 'true' : 'false');
+    }
+    const left = q === 1 || q === 3;
+    const bottom = q === 3 || q === 4;
+    makeChart(`curvePanel${q}`, {
+      type: 'line',
+      data: { datasets: curves ? curvePanelDatasets(curves, q) : [] },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        parsing: false,
+        animation: { duration: 600, easing: 'easeOutCubic' },
+        interaction: { intersect: false, mode: 'nearest', axis: 'x' },
+        layout: { padding: { top: 4, right: 6 } },
+        plugins: {
+          legend: { display: false },
+          tooltip: {
+            filter: (item) => item.dataset.label !== '__p10',
+            callbacks: {
+              title: (items) => (items.length ? `t / T = ${fmtFixed(items[0].parsed.x, 2)}` : ''),
+              label: (ctx) => `${ctx.dataset.label}: ${fmtFixed(ctx.parsed.y, 2)}`,
+            },
+          },
         },
-        y: {
-          min: 0,
-          max: 1,
-          title: { display: true, text: 'Cumulative rainfall fraction', color: chartTextColor() },
-          ticks: { color: chartTextColor() },
-          grid: { color: chartGridColor() },
+        scales: {
+          x: {
+            type: 'linear', min: 0, max: 1,
+            title: { display: bottom, text: t('axNormTime'), color: MUTED, font: { size: 11, weight: '600' }, padding: 2 },
+            ticks: { display: bottom, color: MUTED, stepSize: 0.5, font: { size: 10.5 }, callback: (v) => fmt(v, 1) },
+            grid: { color: GRID }, border: { color: '#BCC8D4' },
+          },
+          y: {
+            min: 0, max: 1,
+            title: { display: left, text: t('axCumFrac'), color: MUTED, font: { size: 11, weight: '600' }, padding: 2 },
+            ticks: { display: left, color: MUTED, stepSize: 0.5, font: { size: 10.5 }, callback: (v) => fmt(v, 1) },
+            grid: { color: GRID }, border: { color: '#BCC8D4' },
+          },
         },
       },
-    }),
+    });
   });
+}
+
+// the single-chart name used elsewhere now draws the four panels
+function renderCurveChart(curves) {
+  renderCurvePanels(curves);
 }
 
 function availableQuartiles(curves) {
@@ -566,18 +717,25 @@ function renderStormQuartileButtons(curves) {
     button.type = 'button';
     button.textContent = `Q${q}`;
     button.disabled = available.indexOf(q) < 0;
-    button.className = state.activeStormQuartile === q ? 'active' : '';
-    if (state.activeStormQuartile === q) {
-      button.style.background = Q_COLORS[q];
-    }
-    button.addEventListener('click', () => {
-      state.activeStormQuartile = q;
-      renderStormQuartileButtons(state.selectedCurves);
-      renderCurveChart(state.selectedCurves);
-      renderStormChart();
-    });
+    const on = state.activeStormQuartile === q;
+    button.className = on ? 'active' : '';
+    button.setAttribute('aria-pressed', on ? 'true' : 'false');
+    if (on) button.style.background = Q_COLORS[q];
+    button.addEventListener('click', () => setActiveClass(q));
     wrap.appendChild(button);
   }
+}
+
+function setActiveClass(q) {
+  if (!availableQuartiles(state.selectedCurves).includes(q)) return;
+  state.activeStormQuartile = q;
+  renderStormQuartileButtons(state.selectedCurves);
+  document.querySelectorAll('.curve-panel').forEach((panel) => {
+    const on = Number(panel.dataset.q) === q;
+    panel.classList.toggle('active', on);
+    panel.setAttribute('aria-pressed', on ? 'true' : 'false');
+  });
+  renderStormChart();
 }
 
 function interpolateCurve(tauValues, curveValues, targetTau) {
@@ -612,7 +770,7 @@ function stormRowsForQuartile(quartile) {
   const volume = Math.max(0, numberValue(byId('stormVolume').value) || 100);
   const timestepMinutes = Math.max(1, numberValue(byId('stormTimestep').value) || 10);
   const timestepHours = timestepMinutes / 60;
-  const nIntervals = Math.max(1, Math.ceil(duration / timestepHours));
+  const nIntervals = Math.max(1, Math.min(5000, Math.ceil(duration / timestepHours)));
   const rows = [];
   let previous = 0;
   for (let i = 1; i <= nIntervals; i += 1) {
@@ -659,95 +817,88 @@ function allStormRows() {
   return rows;
 }
 
+// Hyetograph of the selected class as bars, with its cumulative depth as a line on the right axis.
 function renderStormChart() {
   const curves = state.selectedCurves;
-  const quartiles = availableQuartiles(curves);
   const activeRows = stormSeries();
-  if (!curves || !quartiles.length || !activeRows || !activeRows.length) {
-    setText('stormPeak', 'no curve');
-    makeChart('stormChart', { type: 'line', data: { datasets: [] }, options: baseChartOptions() });
+  if (!curves || !activeRows || !activeRows.length) {
+    setText('stormPeak', t('noCurve'));
+    makeChart('stormChart', { type: 'bar', data: { labels: [], datasets: [] }, options: baseChartOptions() });
     return;
   }
-
-  const activePeak = activeRows.reduce((acc, row) => Math.max(acc, row.intensity_mm_h), 0);
-  const allPeaks = quartiles.map((quartile) => {
-    const qRows = stormRowsForQuartile(quartile) || [];
-    return qRows.reduce((acc, row) => Math.max(acc, row.intensity_mm_h), 0);
-  });
-  const globalPeak = allPeaks.reduce((acc, value) => Math.max(acc, value), 0);
-  setText('stormPeak', `Q${state.activeStormQuartile} ${fmtFixed(activePeak, 1)} mm/h · max ${fmtFixed(globalPeak, 1)} mm/h`);
-
-  const intensityDatasets = quartiles.map((quartile) => {
-    const qRows = stormRowsForQuartile(quartile) || [];
-    return {
-      type: 'line',
-      label: `Q${quartile} intensity`,
-      data: qRows.map((row) => ({ x: row.hour_end, y: row.intensity_mm_h })),
-      borderColor: Q_COLORS[quartile],
-      backgroundColor: Q_COLORS[quartile],
-      borderWidth: quartile === state.activeStormQuartile ? 3 : 1.8,
-      pointRadius: 0,
-      stepped: 'after',
-      tension: 0,
-      yAxisID: 'y',
-    };
-  });
+  const q = state.activeStormQuartile;
+  const peak = activeRows.reduce((acc, row) => Math.max(acc, row.intensity_mm_h), 0);
+  const peakIndex = activeRows.findIndex((row) => row.intensity_mm_h === peak);
+  setText('stormPeak', t('stormPeak', { v: fmtFixed(peak, 1) }));
+  const labels = activeRows.map((row) => row.hour_end);
+  const stepDigits = activeRows[0].timestep_min % 60 === 0 ? 0 : 2;
+  // ticks on round hours: the smallest step that gives about eight labels
+  const duration = activeRows[activeRows.length - 1].hour_end;
+  const tickStep = [0.25, 0.5, 1, 2, 3, 4, 6, 12, 24, 48].find((s) => duration / s <= 8) || 48;
+  const onTick = (h) => Math.abs(h / tickStep - Math.round(h / tickStep)) < 1e-6;
 
   makeChart('stormChart', {
-    type: 'line',
     data: {
+      labels,
       datasets: [
-        ...intensityDatasets,
+        {
+          type: 'bar',
+          label: t('stormSeriesBars', { q }),
+          data: activeRows.map((row) => row.intensity_mm_h),
+          backgroundColor: hexAlpha(Q_COLORS[q], 0.85),
+          hoverBackgroundColor: Q_COLORS[q],
+          borderRadius: activeRows.length > 80 ? 0 : 3,
+          barPercentage: 1,
+          categoryPercentage: activeRows.length > 80 ? 1 : 0.86,
+          yAxisID: 'y',
+          order: 2,
+        },
         {
           type: 'line',
-          label: `Q${state.activeStormQuartile} cumulative`,
-          data: activeRows.map((row) => ({ x: row.hour_end, y: row.cumulative_mm })),
-          borderColor: '#f2f4f2',
-          backgroundColor: '#f2f4f2',
+          label: t('stormSeriesCum'),
+          data: activeRows.map((row) => row.cumulative_mm),
+          borderColor: INK,
+          backgroundColor: INK,
           borderWidth: 2,
           pointRadius: 0,
+          tension: 0.2,
           yAxisID: 'y1',
+          order: 1,
         },
       ],
     },
     options: baseChartOptions({
-      parsing: false,
-      interaction: { intersect: false, mode: 'nearest' },
+      interaction: { intersect: false, mode: 'index' },
       plugins: {
-        legend: { position: 'bottom', labels: { color: chartTextColor(), boxWidth: 12 } },
+        legend: { position: 'bottom', labels: { color: INK, boxWidth: 12, boxHeight: 12, usePointStyle: true, pointStyle: 'rectRounded' } },
         tooltip: {
           callbacks: {
-            label: (context) => {
-              const value = context.parsed.y;
-              return context.dataset.yAxisID === 'y1'
-                ? `Cumulative: ${fmtFixed(value, 1)} mm`
-                : `Intensity: ${fmtFixed(value, 1)} mm/h`;
-            },
+            title: (items) => (items.length ? `${fmtFixed(items[0].label, stepDigits)} h` : ''),
+            label: (ctx) => (ctx.dataset.yAxisID === 'y1'
+              ? t('ttCumulative', { v: fmtFixed(ctx.parsed.y, 1) })
+              : t('ttIntensity', { v: fmtFixed(ctx.parsed.y, 1) })),
+            afterLabel: (ctx) => (ctx.dataset.yAxisID === 'y1' ? '' : t('ttDepth', { v: fmtFixed(activeRows[ctx.dataIndex].depth_mm, 2) })),
           },
         },
+        peakLabel: { index: peakIndex, text: t('peakTag', { v: fmtFixed(peak, 1) }) },
       },
       scales: {
         x: {
-          type: 'linear',
-          min: 0,
-          title: { display: true, text: 'Storm time (h)', color: chartTextColor() },
-          ticks: { color: chartTextColor(), maxTicksLimit: 7 },
-          grid: { color: chartGridColor() },
+          title: axisTitle(t('axStormTime')),
+          ticks: {
+            color: MUTED,
+            autoSkip: false,
+            maxRotation: 0,
+            callback(value) {
+              const h = Number(this.getLabelForValue(value));
+              return onTick(h) ? fmt(h, 2) : null;
+            },
+          },
+          grid: { display: false },
+          border: { color: '#BCC8D4' },
         },
-        y: {
-          beginAtZero: true,
-          suggestedMax: globalPeak * 1.08,
-          title: { display: true, text: 'Intensity (mm/h)', color: chartTextColor() },
-          ticks: { color: chartTextColor() },
-          grid: { color: chartGridColor() },
-        },
-        y1: {
-          beginAtZero: true,
-          position: 'right',
-          title: { display: true, text: 'Cumulative depth (mm)', color: chartTextColor() },
-          ticks: { color: chartTextColor() },
-          grid: { drawOnChartArea: false },
-        },
+        y: { beginAtZero: true, title: axisTitle(t('axIntensity')), ticks: { color: MUTED }, grid: { color: GRID }, border: { color: '#BCC8D4' } },
+        y1: { beginAtZero: true, position: 'right', title: axisTitle(t('axCumDepth')), ticks: { color: MUTED }, grid: { drawOnChartArea: false }, border: { color: '#BCC8D4' } },
       },
     }),
   });
@@ -802,9 +953,10 @@ function downloadAllStormCsv() {
 }
 
 function renderStationDetails(station) {
-  setText('stationHeading', `Station ${station.station_id}`);
+  setText('stationHeading', `${t('gauge')} ${station.station_id}`);
   setText('stationLocation', stationPlace(station));
   renderSelectedCard(station);
+  renderKpis(station);
   renderMetadata(station);
   renderQuartileTable(station);
   renderCoefficientTable(station);
@@ -812,19 +964,17 @@ function renderStationDetails(station) {
 }
 
 async function renderStationCurves(station) {
-  setText('curveStatus', station.curve_path ? 'loading' : 'no curve');
+  setText('curveStatus', station.curve_path ? t('loadingCurve') : t('noCurve'));
   try {
     const curves = await fetchCurves(station);
     if (!state.selected || state.selected.station_id !== station.station_id) return;
     state.selectedCurves = curves;
-    if (curves) {
-      setDefaultStormQuartile(station, curves);
-    }
+    if (curves) setDefaultStormQuartile(station, curves);
     renderStormQuartileButtons(curves);
     renderCurveChart(curves);
     renderStormChart();
   } catch (error) {
-    setText('curveStatus', 'curve load error');
+    setText('curveStatus', t('curveError'));
     console.error(error);
     renderStormQuartileButtons(null);
     renderCurveChart(null);
@@ -839,28 +989,37 @@ function selectStation(stationId, zoom) {
   updateUrlState(stationId);
   renderStationDetails(station);
   renderStationList();
+  highlightSelectedMarker();
   renderStationCurves(station);
   if (zoom) {
     const lat = numberValue(station.lat);
     const lon = numberValue(station.lon);
     if (lat !== null && lon !== null) {
-      map.setView([lat, lon], Math.max(map.getZoom(), 8), { animate: true });
+      map.flyTo([lat, lon], Math.max(map.getZoom(), 7), { duration: 0.8 });
     }
   }
+  const active = byId('stationList').querySelector('.station-item.active');
+  if (active) active.scrollIntoView({ block: 'nearest' });
 }
 
-function renderHistogramChart(id, histogram, color, label) {
+function renderHistogramChart(id, histogram, color, xTitle) {
+  const total = histogram.counts.reduce((a, b) => a + b, 0);
   makeChart(id, {
     type: 'bar',
     data: {
       labels: histogram.labels,
-      datasets: [{ label, data: histogram.counts, backgroundColor: color, borderWidth: 0 }],
+      datasets: [{ label: t('gaugesAxis'), data: histogram.counts, backgroundColor: color, hoverBackgroundColor: '#16324F', borderRadius: 4, borderWidth: 0, barPercentage: 0.92, categoryPercentage: 0.92 }],
     },
     options: baseChartOptions({
-      plugins: { legend: { display: false } },
+      layout: { padding: { top: 18 } },
+      plugins: {
+        legend: { display: false },
+        valueLabels: { format: (v) => (v ? fmt(v) : '') },
+        tooltip: { callbacks: { label: (ctx) => `${fmt(ctx.parsed.y)} ${t('gaugesAxis').toLowerCase()} (${fmt((ctx.parsed.y / total) * 100, 1)}%)` } },
+      },
       scales: {
-        x: { ticks: { color: chartTextColor(), maxRotation: 0 }, grid: { display: false } },
-        y: { beginAtZero: true, ticks: { color: chartTextColor() }, grid: { color: chartGridColor() } },
+        x: { title: axisTitle(xTitle), ticks: { color: MUTED, maxRotation: 0, autoSkip: true }, grid: { display: false }, border: { color: '#BCC8D4' } },
+        y: { beginAtZero: true, title: axisTitle(t('gaugesAxis')), ticks: { color: MUTED }, grid: { color: GRID }, border: { color: '#BCC8D4' } },
       },
     }),
   });
@@ -868,41 +1027,62 @@ function renderHistogramChart(id, histogram, color, label) {
 
 function renderAnalyticsCharts() {
   const analytics = state.analytics;
-  const statusLabels = Object.keys(analytics.status_counts);
+  const statusKeys = Object.keys(analytics.status_counts).sort((a, b) => analytics.status_counts[b] - analytics.status_counts[a]);
+  const nStations = statusKeys.reduce((acc, key) => acc + analytics.status_counts[key], 0);
   makeChart('statusChart', {
     type: 'bar',
     data: {
-      labels: statusLabels.map(statusLabel),
+      labels: statusKeys.map(statusLabel),
       datasets: [{
-        label: 'Stations',
-        data: statusLabels.map((label) => analytics.status_counts[label]),
-        backgroundColor: ['#62d77b', '#e9bb43', '#f26a6a', '#7f8a91', '#36c5a3'],
+        label: t('gaugesAxis'),
+        data: statusKeys.map((key) => analytics.status_counts[key]),
+        backgroundColor: statusKeys.map((key) => (key === 'ok' ? '#24557F' : '#C3CFDB')),
+        borderRadius: 4,
         borderWidth: 0,
+        barPercentage: 0.8,
       }],
     },
-    options: baseChartOptions({ plugins: { legend: { display: false } } }),
+    options: baseChartOptions({
+      indexAxis: 'y',
+      layout: { padding: { right: 64 } },
+      plugins: { legend: { display: false }, valueLabels: { format: (v) => `${fmt(v)} (${fmt((v / nStations) * 100, 1)}%)` } },
+      scales: {
+        x: { beginAtZero: true, title: axisTitle(t('gaugesAxis')), ticks: { color: MUTED }, grid: { color: GRID }, border: { color: '#BCC8D4' } },
+        y: { ticks: { color: INK }, grid: { display: false }, border: { color: '#BCC8D4' } },
+      },
+    }),
   });
 
-  makeChart('dominantQuartileChart', {
-    type: 'doughnut',
+  const shareBars = (id, values, axis, labelFor) => makeChart(id, {
+    type: 'bar',
     data: {
       labels: ['Q1', 'Q2', 'Q3', 'Q4'],
-      datasets: [{
-        data: [1, 2, 3, 4].map((q) => analytics.dominant_quartile_counts[String(q)] || 0),
-        backgroundColor: [Q_COLORS[1], Q_COLORS[2], Q_COLORS[3], Q_COLORS[4]],
-        borderColor: '#15181b',
-        borderWidth: 2,
-      }],
+      datasets: [{ data: values, backgroundColor: [Q_COLORS[1], Q_COLORS[2], Q_COLORS[3], Q_COLORS[4]], borderRadius: 4, borderWidth: 0, barPercentage: 0.78 }],
     },
-    options: {
-      responsive: true,
-      maintainAspectRatio: false,
-      plugins: { legend: { position: 'bottom', labels: { color: chartTextColor(), boxWidth: 12 } } },
-    },
+    options: baseChartOptions({
+      indexAxis: 'y',
+      layout: { padding: { right: 58 } },
+      plugins: {
+        legend: { display: false },
+        valueLabels: { format: (v) => `${fmt(v, 1)}%` },
+        tooltip: { callbacks: { label: (ctx) => labelFor(ctx.dataIndex) } },
+      },
+      scales: {
+        x: { beginAtZero: true, max: 100, title: axisTitle(axis), ticks: { color: MUTED, callback: (v) => `${fmt(v)}` }, grid: { color: GRID }, border: { color: '#BCC8D4' } },
+        y: { ticks: { color: INK, font: { weight: '700' } }, grid: { display: false }, border: { color: '#BCC8D4' } },
+      },
+    }),
   });
 
-  renderHistogramChart('eventsHistogramChart', analytics.event_histogram, '#36c5a3', 'Stations');
-  renderHistogramChart('yearsHistogramChart', analytics.years_histogram, '#7c5cff', 'Stations');
+  const ev = [1, 2, 3, 4].map((q) => numberValue(analytics.event_quartile_counts[String(q)]) || 0);
+  const evTotal = ev.reduce((a, b) => a + b, 0);
+  shareBars('eventSharesChart', ev.map((v) => (v / evTotal) * 100), t('axShareEvents'), (i) => `${fmt(ev[i])} ${t('events')}`);
+  const dom = [1, 2, 3, 4].map((q) => numberValue(analytics.dominant_quartile_counts[String(q)]) || 0);
+  const domTotal = dom.reduce((a, b) => a + b, 0);
+  shareBars('dominantQuartileChart', dom.map((v) => (v / domTotal) * 100), t('axShareGauges'), (i) => `${fmt(dom[i])} ${t('gaugesAxis').toLowerCase()}`);
+
+  renderHistogramChart('eventsHistogramChart', analytics.event_histogram, '#24557F', t('axEventsBin'));
+  renderHistogramChart('yearsHistogramChart', analytics.years_histogram, '#8FA9C2', t('axYearsBin'));
   renderSummaryTables();
 }
 
@@ -915,9 +1095,8 @@ function renderSummaryTable(id, rows, nameKey) {
       <td>${row[nameKey] || row.name || '-'}</td>
       <td>${fmt(row.n_stations)}</td>
       <td>${fmt(row.n_events)}</td>
-      <td>${quartileLabel(row.dominant_quartile)}</td>
-      <td>${fmtFixed(row.median_kge_mean, 3)}</td>
-    `;
+      <td>${qBadge(row.dominant_quartile)}</td>
+      <td>${fmtFixed(row.median_kge_mean, 3)}</td>`;
     body.appendChild(tr);
   });
 }
@@ -927,16 +1106,39 @@ function renderSummaryTables() {
   renderSummaryTable('biomeSummaryTable', state.analytics.by_biome || [], 'name');
 }
 
-function showPanel(panelId) {
-  document.querySelectorAll('.tabbar button').forEach((button) => {
-    button.classList.toggle('active', button.dataset.panel === panelId);
+// ── Views and the sliding marker under the active tab ────────────────────
+function placeNavIndicator(jump) {
+  const nav = document.querySelector('.main-nav');
+  const marker = nav && nav.querySelector('.nav-indicator');
+  const active = nav && nav.querySelector('.nav-button.active');
+  if (!marker || !active) return;
+  nav.classList.add('has-indicator');
+  if (jump) marker.style.transition = 'none';
+  marker.style.width = `${active.offsetWidth}px`;
+  marker.style.height = `${active.offsetHeight}px`;
+  marker.style.transform = `translate(${active.offsetLeft}px, ${active.offsetTop}px)`;
+  marker.style.opacity = '1';
+  if (jump) { marker.getBoundingClientRect(); marker.style.transition = ''; }
+}
+
+function showView(viewId) {
+  state.view = viewId;
+  document.querySelectorAll('.nav-button').forEach((button) => {
+    const on = button.dataset.view === viewId;
+    button.classList.toggle('active', on);
+    button.setAttribute('aria-current', on ? 'page' : 'false');
   });
-  document.querySelectorAll('.panel-view').forEach((panel) => {
-    panel.classList.toggle('active', panel.id === panelId);
+  document.querySelectorAll('.view').forEach((view) => {
+    const on = view.id === viewId;
+    view.hidden = !on;
+    view.classList.toggle('active', on);
   });
+  placeNavIndicator(false);
   requestAnimationFrame(() => {
+    if (viewId === 'atlasView') map.invalidateSize();
     Object.values(state.charts).forEach((chart) => chart.resize());
   });
+  window.scrollTo({ top: 0 });
 }
 
 function csvEscape(value) {
@@ -961,6 +1163,7 @@ function downloadText(text, filename, type) {
 function exportFilteredCsv() {
   const cols = [
     'station_id',
+    'network',
     'lat',
     'lon',
     'status',
@@ -978,12 +1181,41 @@ function exportFilteredCsv() {
   state.filtered.forEach((station) => {
     lines.push(cols.map((col) => csvEscape(station[col])).join(','));
   });
-  downloadText(lines.join('\n'), 'huff_filtered_stations.csv', 'text/csv');
+  downloadText(lines.join('\n'), 'huff_br_filtered_gauges.csv', 'text/csv');
+}
+
+function rerenderForLanguage() {
+  if (window.Chart) Chart.defaults.locale = locale();
+  populateFiltersKeepingValues();
+  renderGlobalStats();
+  renderLegend();
+  renderAnalyticsCharts();
+  applyFilters();
+  if (state.selected) {
+    renderStationDetails(state.selected);
+    renderStormQuartileButtons(state.selectedCurves);
+    renderCurveChart(state.selectedCurves);
+    renderStormChart();
+  }
+  _gotoModalStep(_modalStep, true);
+  requestAnimationFrame(() => placeNavIndicator(true));
+}
+
+function populateFiltersKeepingValues() {
+  const keep = ['statusFilter', 'stateFilter', 'biomeFilter'].map((id) => [id, byId(id).value]);
+  populateFilters();
+  keep.forEach(([id, value]) => { byId(id).value = value; });
 }
 
 function wireEvents() {
-  ['stationSearch', 'statusFilter', 'quartileFilter', 'stateFilter', 'biomeFilter', 'minEventsFilter', 'minYearsFilter'].forEach((id) => {
-    byId(id).addEventListener('input', applyFilters);
+  let filterTimer = null;
+  ['stationSearch', 'minEventsFilter', 'minYearsFilter'].forEach((id) => {
+    byId(id).addEventListener('input', () => {
+      clearTimeout(filterTimer);
+      filterTimer = setTimeout(applyFilters, 140);
+    });
+  });
+  ['statusFilter', 'quartileFilter', 'stateFilter', 'biomeFilter'].forEach((id) => {
     byId(id).addEventListener('change', applyFilters);
   });
   byId('fitAllButton').addEventListener('click', fitFiltered);
@@ -993,31 +1225,74 @@ function wireEvents() {
   byId('helpButton').addEventListener('click', openWelcomeModal);
   byId('downloadStormButton').addEventListener('click', downloadStormCsv);
   byId('downloadAllStormsButton').addEventListener('click', downloadAllStormCsv);
-  byId('downloadCurveButton').addEventListener('click', () => {
-    const sid = state.selected ? state.selected.station_id : 'station';
-    downloadChart('curveChart', `huff_curves_${sid}.png`);
+  byId('downloadCurveButton').addEventListener('click', downloadCurvePanels);
+  document.querySelectorAll('.curve-panel').forEach((panel) => {
+    panel.addEventListener('click', () => setActiveClass(Number(panel.dataset.q)));
   });
   byId('downloadStormChartButton').addEventListener('click', () => {
     const sid = state.selected ? state.selected.station_id : 'station';
     const q = state.activeStormQuartile || 1;
     downloadChart('stormChart', `design_storm_${sid}_q${q}.png`);
   });
-  byId('stormDuration').addEventListener('input', renderStormChart);
-  byId('stormVolume').addEventListener('input', renderStormChart);
-  byId('stormTimestep').addEventListener('input', renderStormChart);
-  document.querySelectorAll('.tabbar button').forEach((button) => {
-    button.addEventListener('click', () => showPanel(button.dataset.panel));
+  let stormTimer = null;
+  ['stormDuration', 'stormVolume', 'stormTimestep'].forEach((id) => {
+    byId(id).addEventListener('input', () => {
+      clearTimeout(stormTimer);
+      stormTimer = setTimeout(renderStormChart, 120);
+    });
   });
+  document.querySelectorAll('.nav-button').forEach((button) => {
+    button.addEventListener('click', () => showView(button.dataset.view));
+  });
+  document.querySelectorAll('.language-button').forEach((button) => {
+    button.addEventListener('click', () => window.HuffI18n.setLanguage(button.dataset.language));
+  });
+  window.addEventListener('resize', () => placeNavIndicator(true));
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => placeNavIndicator(true));
 }
 
-// ── Info tooltip content ──────────────────────────────────────────────────
-const INFO_TIPS = {
-  mae: 'Mean Absolute Error (MAE): average absolute deviation between the observed cumulative curve and the Huff reference curve. Lower values indicate a better fit.',
-  dominant: 'Dominant quartile: the Q1–Q4 class with the most rainfall events at this station. Q1 = front-loaded (peak early); Q4 = back-loaded (peak late).',
-  events: 'Number of independent sub-daily rainfall events extracted after quality control (minimum volume, duration, and inter-event separation thresholds applied).',
-  curves: 'Dimensionless cumulative Huff curves. x-axis = fraction of storm duration (0→1); y-axis = fraction of total storm depth (0→1). Dashed band = 10th–90th percentile envelope for the active quartile.',
-  storm: 'Apply the local Huff curve to your own design storm: set total depth and duration, choose a quartile, and download the time-distributed hyetograph as CSV.',
-};
+// The four curve panels as one PNG with titles and a legend, on white.
+function downloadCurvePanels() {
+  const charts = [1, 2, 3, 4].map((q) => state.charts[`curvePanel${q}`]);
+  if (charts.some((c) => !c)) { showToast(t('noChart')); return; }
+  const ratio = window.devicePixelRatio || 1;
+  const cw = charts[0].canvas.width;
+  const ch = charts[0].canvas.height;
+  const head = 26 * ratio;
+  const pad = 12 * ratio;
+  const foot = 30 * ratio;
+  const out = document.createElement('canvas');
+  out.width = cw * 2 + pad * 3;
+  out.height = (ch + head) * 2 + pad * 3 + foot;
+  const ctx = out.getContext('2d');
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillRect(0, 0, out.width, out.height);
+  charts.forEach((chart, i) => {
+    const q = i + 1;
+    const x = pad + (i % 2) * (cw + pad);
+    const y = pad + Math.floor(i / 2) * (ch + head + pad);
+    ctx.fillStyle = Q_COLORS[q];
+    ctx.font = `700 ${14 * ratio}px "Fraunces", Georgia, serif`;
+    ctx.fillText(`Q${q}`, x + 4 * ratio, y + 17 * ratio);
+    ctx.fillStyle = '#586B7E';
+    ctx.font = `500 ${11 * ratio}px "DM Sans", sans-serif`;
+    ctx.fillText(`${byId(`cpShare${q}`).textContent}   ${byId(`cpMae${q}`).textContent}`, x + 30 * ratio, y + 17 * ratio);
+    ctx.drawImage(chart.canvas, x, y + head);
+  });
+  ctx.fillStyle = '#13283D';
+  ctx.font = `500 ${11 * ratio}px "DM Sans", sans-serif`;
+  const sid = state.selected ? state.selected.station_id : 'station';
+  ctx.fillText(`${t('gauge')} ${sid} · ${t('legMedian')} · ${t('legBand')} · ${t('legHuff')} (--) · ${t('legUniform')} (··) · Huff-BR`, pad, out.height - 11 * ratio);
+  const link = document.createElement('a');
+  link.href = out.toDataURL('image/png');
+  link.download = `huff_curves_${sid}.png`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+}
+
+// ── Info tooltips ──────────────────────────────────────────────────────────
+const INFO_TIP_KEYS = { mae: 'tipMae', dominant: 'tipDominant', events: 'tipEvents', curves: 'tipCurves', storm: 'tipStorm' };
 
 function initInfoTooltips() {
   const popup = byId('infoTipPopup');
@@ -1026,16 +1301,16 @@ function initInfoTooltips() {
   document.addEventListener('mouseover', (event) => {
     const target = event.target.closest('[data-tip]');
     if (!target) return;
-    const text = INFO_TIPS[target.dataset.tip];
-    if (!text) return;
+    const key = INFO_TIP_KEYS[target.dataset.tip];
+    if (!key) return;
     clearTimeout(hideTimer);
-    popup.textContent = text;
+    popup.textContent = t(key);
     popup.classList.add('visible');
     const rect = target.getBoundingClientRect();
     let left = rect.left;
     let top = rect.bottom + 8;
-    if (left + 264 > window.innerWidth - 8) left = window.innerWidth - 272;
-    if (top + 100 > window.innerHeight) top = rect.top - 108;
+    if (left + 272 > window.innerWidth - 8) left = window.innerWidth - 280;
+    if (top + 110 > window.innerHeight) top = rect.top - 118;
     popup.style.left = `${Math.max(8, left)}px`;
     popup.style.top = `${Math.max(8, top)}px`;
   });
@@ -1051,7 +1326,8 @@ function showToast(message, duration = 2200) {
   if (!toast) return;
   toast.textContent = message;
   toast.classList.add('show');
-  setTimeout(() => toast.classList.remove('show'), duration);
+  clearTimeout(showToast.timer);
+  showToast.timer = setTimeout(() => toast.classList.remove('show'), duration);
 }
 
 // ── URL deep-linking ──────────────────────────────────────────────────────
@@ -1070,15 +1346,19 @@ function getUrlStation() {
   }
 }
 
-// ── Share station link ────────────────────────────────────────────────────
+// ── Share: the system sheet on phones, otherwise copy the link ────────────
 function shareStation() {
   const url = window.location.href;
+  if (navigator.share && /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent)) {
+    navigator.share({ title: 'Huff-BR', text: t('shareText'), url }).catch(() => {});
+    return;
+  }
   if (navigator.clipboard && navigator.clipboard.writeText) {
     navigator.clipboard.writeText(url)
-      .then(() => showToast('Link copied!'))
-      .catch(() => { try { prompt('Copy this link:', url); } catch (e2) {} });
+      .then(() => showToast(t('linkCopied')))
+      .catch(() => { try { prompt(t('copyPrompt'), url); } catch (e2) { /* blocked */ } });
   } else {
-    try { prompt('Copy this link:', url); } catch (e) {}
+    try { prompt(t('copyPrompt'), url); } catch (e) { /* blocked */ }
   }
 }
 
@@ -1088,7 +1368,7 @@ function generateHuffCurvesSVG(curves) {
   const pL = 52, pR = 20, pT = 16, pB = 52;
   const cW = W - pL - pR;
   const cH = H - pT - pB;
-  const QC = { '1': '#e84d4f', '2': '#e0930a', '3': '#1a9a94', '4': '#5a3dcc' };
+  const QC = { '1': '#24557F', '2': '#45A29E', '3': '#DA8A2E', '4': '#A23B3B' };  // paper colours
   const QL = { '1': 'Q1 – 1st quartile', '2': 'Q2 – 2nd quartile', '3': 'Q3 – 3rd quartile', '4': 'Q4 – 4th quartile' };
 
   const tx = (v) => (pL + v * cW).toFixed(2);
@@ -1152,10 +1432,10 @@ function generateHuffCurvesSVG(curves) {
 // ── Station report export (.docx) ─────────────────────────────────────────
 async function exportStationReport() {
   const station = state.selected;
-  if (!station) { showToast('Select a station first.'); return; }
-  if (!window.docx) { showToast('Report library not loaded yet — try again shortly.'); return; }
+  if (!station) { showToast(t('selectFirst')); return; }
+  if (!window.docx) { showToast(t('reportLoading')); return; }
 
-  showToast('Building report…');
+  showToast(t('reportBuilding'));
 
   const {
     Document, Packer, Paragraph, TextRun, Table, TableRow, TableCell,
@@ -1169,7 +1449,7 @@ async function exportStationReport() {
   const MARGIN = 1440;
   const CW = PAGE_W - 2 * MARGIN; // 9026 DXA content width
 
-  const Q_HEX = { '1': 'E84D4F', '2': 'F4B63F', '3': '2CB7B0', '4': '7C5CFF' };
+  const Q_HEX = { '1': '24557F', '2': '45A29E', '3': 'DA8A2E', '4': 'A23B3B' };  // paper colours
   const Q_LABEL = { '1': '1st Quartile', '2': '2nd Quartile', '3': '3rd Quartile', '4': '4th Quartile' };
   const BORDER = { style: BorderStyle.SINGLE, size: 1, color: 'CCCCCC' };
   const BORDERS = { top: BORDER, bottom: BORDER, left: BORDER, right: BORDER };
@@ -1266,7 +1546,7 @@ async function exportStationReport() {
 
   // Metadata table (2 cols: 3000 | 6026)
   const META_W = [3000, CW - 3000];
-  const metaItems = metadataItems(station).filter(([, v]) => v != null && String(v) !== '-');
+  const metaItems = metadataItems(station, true).filter(([, v]) => v != null && String(v) !== '-');
   const metaTable = new Table({
     width: { size: CW, type: WidthType.DXA },
     columnWidths: META_W,
@@ -1351,7 +1631,7 @@ async function exportStationReport() {
         default: new Footer({ children: [new Paragraph({
           alignment: AlignmentType.CENTER,
           children: [
-            new TextRun({ text: `Huff Curves BR Atlas  |  Station ${station.station_id}  |  Page `, font: 'Arial', size: 16, color: '888888' }),
+            new TextRun({ text: `Huff-BR  |  Station ${station.station_id}  |  Page `, font: 'Arial', size: 16, color: '888888' }),
             new TextRun({ children: [PageNumber.CURRENT], font: 'Arial', size: 16, color: '888888' }),
           ],
         })] }),
@@ -1471,10 +1751,10 @@ async function exportStationReport() {
         new Paragraph({
           spacing: { after: 60 },
           border: { top: { style: BorderStyle.SINGLE, size: 2, color: 'CCCCCC', space: 1 } },
-          children: [new TextRun({ text: 'Reference: Gomes Junior, M.N. et al. (in prep.). Regional Huff curves for Brazil derived from high-density rain gauge networks. Journal of Hydrology.', font: 'Arial', size: 18, italics: true, color: '666666' })],
+          children: [new TextRun({ text: 'Reference: Gomes Junior, M.N., Ballarin, A.S., & de Oliveira, P.T.S. (under review). Empirical Huff curves for Brazil. Water Resources Research. Rain-gauge data: ANA and UNIPLU-BR (Lemos et al., 2026, doi:10.5281/zenodo.18883358).', font: 'Arial', size: 18, italics: true, color: '666666' })],
         }),
         new Paragraph({
-          children: [new TextRun({ text: `Generated by Huff Curves BR Atlas  |  ${dateStr}  |  https://github.com/mngomes/Huff_Curves_BR`, font: 'Arial', size: 16, color: 'AAAAAA' })],
+          children: [new TextRun({ text: `Generated by Huff-BR  |  ${dateStr}  |  https://github.com/mngomes/Huff_Curves_BR`, font: 'Arial', size: 16, color: 'AAAAAA' })],
         }),
       ],
     }],
@@ -1490,18 +1770,26 @@ async function exportStationReport() {
     a.click();
     a.remove();
     URL.revokeObjectURL(url);
-    showToast('Report downloaded.');
+    showToast(t('reportDone'));
   } catch (err) {
     console.error('DOCX export failed:', err);
-    showToast('Export failed — see browser console for details.');
+    showToast(t('reportFailed'));
   }
 }
 
 // ── Chart PNG download ────────────────────────────────────────────────────
 function downloadChart(chartKey, filename) {
   const chart = state.charts[chartKey];
-  if (!chart) { showToast('No chart to download.'); return; }
-  const dataUrl = chart.canvas.toDataURL('image/png');
+  if (!chart) { showToast(t('noChart')); return; }
+  const src = chart.canvas;
+  const out = document.createElement('canvas');
+  out.width = src.width;
+  out.height = src.height;
+  const ctx = out.getContext('2d');
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillRect(0, 0, out.width, out.height);
+  ctx.drawImage(src, 0, 0);
+  const dataUrl = out.toDataURL('image/png');
   const link = document.createElement('a');
   link.href = dataUrl;
   link.download = filename;
@@ -1510,62 +1798,80 @@ function downloadChart(chartKey, filename) {
   link.remove();
 }
 
-// ── Welcome modal ─────────────────────────────────────────────────────────
-const WELCOME_KEY = 'huffbr_v1_welcomed';
-let _modalStep = 0;
-const _MODAL_STEPS = 3;
 
-function _gotoModalStep(index) {
+// ── First-visit guide ─────────────────────────────────────────────────────
+const WELCOME_KEY = 'huffbr_v2_welcomed';
+const _MODAL_STEPS = 5;
+let _modalStep = 0;
+
+function _gotoModalStep(index, silent) {
+  const previous = _modalStep;
   _modalStep = Math.max(0, Math.min(_MODAL_STEPS - 1, index));
-  ['welcomeStep0', 'welcomeStep1', 'welcomeStep2'].forEach((id, i) => {
-    const el = byId(id);
+  const steps = byId('welcomeSteps');
+  if (steps && !silent) steps.dataset.dir = _modalStep >= previous ? 'next' : 'back';
+  for (let i = 0; i < _MODAL_STEPS; i += 1) {
+    const el = byId(`welcomeStep${i}`);
     if (el) el.hidden = i !== _modalStep;
-  });
+  }
   document.querySelectorAll('.modal-dot').forEach((dot, i) => {
     dot.classList.toggle('active', i === _modalStep);
+    dot.setAttribute('aria-current', i === _modalStep ? 'step' : 'false');
   });
   const prev = byId('modalPrev');
-  const next = byId('modalNext');
   if (prev) prev.style.visibility = _modalStep === 0 ? 'hidden' : '';
-  if (next) next.textContent = _modalStep === _MODAL_STEPS - 1 ? 'Done' : 'Next';
+  const nextLabel = byId('modalNextLabel');
+  if (nextLabel) {
+    const key = _modalStep === _MODAL_STEPS - 1 ? 'done' : 'next';
+    nextLabel.dataset.i18n = key;
+    nextLabel.textContent = t(key);
+  }
+  const overlay = byId('welcomeModal');
+  if (window.HuffGuide && overlay && !overlay.classList.contains('hidden')) window.HuffGuide.play(_modalStep);
 }
 
 function openWelcomeModal() {
   const overlay = byId('welcomeModal');
-  if (overlay) overlay.classList.remove('hidden');
-  _gotoModalStep(0);
+  if (!overlay) return;
+  overlay.classList.remove('hidden');
+  _modalStep = 0;
+  _gotoModalStep(0, true);
+  const next = byId('modalNext');
+  if (next) next.focus({ preventScroll: true });
 }
 
 function closeWelcomeModal() {
   const overlay = byId('welcomeModal');
   if (!overlay) return;
   const cb = byId('modalDontShow');
-  if (cb && cb.checked) {
-    try { localStorage.setItem(WELCOME_KEY, '1'); } catch (e) {}
-  }
+  try {
+    if (cb && cb.checked) localStorage.setItem(WELCOME_KEY, '1');
+  } catch (e) { /* private window */ }
   overlay.classList.add('hidden');
+  if (window.HuffGuide) window.HuffGuide.stop();
 }
 
 function initWelcomeModal() {
   const overlay = byId('welcomeModal');
   if (!overlay) return;
-
   byId('modalPrev').addEventListener('click', () => _gotoModalStep(_modalStep - 1));
   byId('modalNext').addEventListener('click', () => {
-    if (_modalStep === _MODAL_STEPS - 1) closeWelcomeModal();
-    else _gotoModalStep(_modalStep + 1);
+    if (_modalStep === _MODAL_STEPS - 1) {
+      try { localStorage.setItem(WELCOME_KEY, '1'); } catch (e) { /* private window */ }
+      closeWelcomeModal();
+    } else {
+      _gotoModalStep(_modalStep + 1);
+    }
   });
   byId('modalClose').addEventListener('click', closeWelcomeModal);
   overlay.addEventListener('click', (e) => { if (e.target === overlay) closeWelcomeModal(); });
   document.querySelectorAll('.modal-dot').forEach((dot) => {
     dot.addEventListener('click', () => _gotoModalStep(Number(dot.dataset.go)));
   });
-
-  _gotoModalStep(0);
+  _gotoModalStep(0, true);
 
   let firstVisit = true;
-  try { firstVisit = !localStorage.getItem(WELCOME_KEY); } catch (e) {}
-  if (firstVisit) overlay.classList.remove('hidden');
+  try { firstVisit = !localStorage.getItem(WELCOME_KEY); } catch (e) { /* private window */ }
+  if (firstVisit) openWelcomeModal();
 }
 
 // ── Keyboard shortcuts ────────────────────────────────────────────────────
@@ -1575,35 +1881,41 @@ function initKeyboard() {
     const inField = /^(INPUT|TEXTAREA|SELECT)$/i.test(tag);
     const modalOpen = byId('welcomeModal') && !byId('welcomeModal').classList.contains('hidden');
 
-    if (event.key === 'Escape' && modalOpen) { closeWelcomeModal(); return; }
+    if (modalOpen) {
+      if (event.key === 'Escape') { closeWelcomeModal(); return; }
+      if (event.key === 'ArrowRight') { _gotoModalStep(_modalStep + 1); return; }
+      if (event.key === 'ArrowLeft') { _gotoModalStep(_modalStep - 1); return; }
+      return;
+    }
     if (inField) return;
 
     if (event.key === '?' || event.key === 'h') { openWelcomeModal(); return; }
 
     if (event.key === '/') {
       event.preventDefault();
+      showView('atlasView');
       const search = byId('stationSearch');
       if (search) { search.focus(); search.select(); }
       return;
     }
 
-    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+    if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && state.view === 'atlasView') {
       event.preventDefault();
       if (!state.filtered.length) return;
-      const sorted = state.filtered.slice().sort((a, b) => {
-        const aOk = a.status === 'ok' ? 1 : 0;
-        const bOk = b.status === 'ok' ? 1 : 0;
-        if (aOk !== bOk) return bOk - aOk;
-        return (numberValue(b.n_events) || 0) - (numberValue(a.n_events) || 0);
-      });
-      const cur = state.selected
-        ? sorted.findIndex((s) => s.station_id === state.selected.station_id)
-        : -1;
-      const next = Math.max(0, Math.min(sorted.length - 1,
-        event.key === 'ArrowDown' ? cur + 1 : cur - 1));
+      const sorted = sortedFiltered();
+      const cur = state.selected ? sorted.findIndex((s) => s.station_id === state.selected.station_id) : -1;
+      const next = Math.max(0, Math.min(sorted.length - 1, event.key === 'ArrowDown' ? cur + 1 : cur - 1));
       selectStation(sorted[next].station_id, true);
     }
   });
+}
+
+function hideLoading() {
+  const overlay = byId('loadingOverlay');
+  if (!overlay) return;
+  overlay.classList.add('done');
+  // background tabs can freeze the fade, so the overlay is removed outright once it has had time to fade
+  setTimeout(() => overlay.remove(), document.hidden ? 0 : 480);
 }
 
 async function init() {
@@ -1626,18 +1938,19 @@ async function init() {
   state.analytics = analytics;
   state.stations = stations;
 
+  if (window.HuffI18n) window.HuffI18n.applyI18n();
+  if (window.Chart) Chart.defaults.locale = locale();
   populateFilters();
   renderGlobalStats();
   renderLegend();
   renderAnalyticsCharts();
   wireEvents();
-  initWelcomeModal();
   initInfoTooltips();
   initKeyboard();
   applyFilters();
   fitFiltered();
+  placeNavIndicator(true);
 
-  // Pre-select from URL (?s=stationId) or fall back to best-data station
   const urlId = getUrlStation();
   let first = urlId ? state.stations.find((s) => s.station_id === urlId) : null;
   if (!first) {
@@ -1647,10 +1960,15 @@ async function init() {
       || state.stations[0];
   }
   if (first) selectStation(first.station_id, false);
+
+  window.onHuffLanguageChange = rerenderForLanguage;
+  hideLoading();
+  initWelcomeModal();
 }
 
 init().catch((error) => {
   console.error(error);
-  setText('selectedTitle', 'Could not load web assets');
+  hideLoading();
+  setText('selectedTitle', t('loadError'));
   setText('selectedSubtitle', error.message || String(error));
 });

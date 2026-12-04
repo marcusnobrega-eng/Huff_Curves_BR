@@ -1,4 +1,4 @@
-# Huff Curves BR Web Viewer
+# Huff-BR web application
 
 Static dashboard for the ANA empirical Huff curve outputs.
 
